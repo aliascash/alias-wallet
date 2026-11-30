@@ -45,6 +45,30 @@ double BitsToDouble(unsigned int nBits)
     return dDiff;
 }
 
+// The last proof-of-work block is millions of blocks below the tip, and
+// walking down to it on every call made getinfo take seconds of CPU. Remember
+// the answer and the tip it was found from; a later tip walks only down to
+// that one, and a tip on another branch walks the whole way.
+static const CBlockIndex* GetLastProofOfWorkIndex()
+{
+    static CCriticalSection cs;
+    static uint256 hashFrom;
+    static const CBlockIndex* pindexPoW = NULL;
+    LOCK(cs);
+
+    const CBlockIndex* pindexTip = pindexBest;
+    const CBlockIndex* pindex = pindexTip;
+    while (pindex && pindex->pprev && pindex->IsProofOfStake()
+        && !(pindexPoW && pindex->GetBlockHash() == hashFrom))
+        pindex = pindex->pprev;
+    if (pindexPoW && pindex && pindex->IsProofOfStake() && pindex->GetBlockHash() == hashFrom)
+        pindex = pindexPoW;
+
+    hashFrom = pindexTip->GetBlockHash();
+    pindexPoW = pindex;
+    return pindex;
+}
+
 double GetDifficulty(const CBlockIndex* blockindex)
 {
     if (blockindex == NULL)
@@ -52,7 +76,7 @@ double GetDifficulty(const CBlockIndex* blockindex)
         if (pindexBest == NULL)
             return 1.0;
         else
-            blockindex = GetLastBlockIndex(pindexBest, false);
+            blockindex = GetLastProofOfWorkIndex();
     };
 
     return BitsToDouble(blockindex->nBits);
