@@ -1168,13 +1168,18 @@ boost::filesystem::path GetConfigFile()
     namespace fs = boost::filesystem;
     fs::path dataDir = GetDataDir(false);
 
+    // ALIAS.conf, or alias.conf as it was named before. Existing nodes and
+    // their scripts keep the old name, and on Linux the case matters.
+    fs::path configFile = dataDir / "ALIAS.conf";
+    fs::path lowerConfigFile = dataDir / "alias.conf";
+
     // Migrate spectrecoin.conf
     fs::path oldConfigFile = dataDir / "spectrecoin.conf";
-    fs::path newConfigFile = dataDir / "alias.conf";
-    if (fs::exists(oldConfigFile) && !fs::exists(newConfigFile))
-        fs::rename(oldConfigFile, newConfigFile);
+    if (fs::exists(oldConfigFile) && !fs::exists(configFile) && !fs::exists(lowerConfigFile))
+        fs::rename(oldConfigFile, configFile);
 
-    fs::path pathConfigFile(GetArg("-conf", "alias.conf"));
+    const char* defaultName = !fs::exists(configFile) && fs::exists(lowerConfigFile) ? "alias.conf" : "ALIAS.conf";
+    fs::path pathConfigFile(GetArg("-conf", defaultName));
     if (!pathConfigFile.is_absolute()) pathConfigFile = dataDir / pathConfigFile;
     return pathConfigFile;
 }
