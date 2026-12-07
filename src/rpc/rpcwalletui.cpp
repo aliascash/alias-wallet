@@ -501,7 +501,11 @@ std::string dateTimeStr(int64_t nTime)
 {
     time_t t = (int32_t)nTime;
     struct tm tm;
+#ifdef _WIN32
+    localtime_s(&tm, &t);
+#else
     localtime_r(&t, &tm);
+#endif
     int hour12 = tm.tm_hour % 12 == 0 ? 12 : tm.tm_hour % 12;
     return strprintf("%d/%d/%02d %d:%02d %s", tm.tm_mon + 1, tm.tm_mday, tm.tm_year % 100,
                      hour12, tm.tm_min, tm.tm_hour < 12 ? "AM" : "PM");
