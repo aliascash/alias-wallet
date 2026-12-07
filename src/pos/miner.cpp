@@ -596,6 +596,7 @@ void ThreadStakeMiner(CWallet *pwallet)
         while (pwallet->IsLocked() || !fIsStakingEnabled)
         {
             fIsStaking = false;
+            nLastCoinStakeSearchInterval = 0; // getstakinginfo reports "staking" from this
             MilliSleep(2000);
             boost::this_thread::interruption_point();
         };
@@ -640,6 +641,10 @@ void ThreadStakeMiner(CWallet *pwallet)
             MilliSleep(nMinStakeInterval * 500); // nMinStakeInterval / 2 seconds
             continue;
         };
+
+        // staking may have been disabled during one of the sleeps above
+        if (pwallet->IsLocked() || !fIsStakingEnabled)
+            continue;
 
         //
         // Create new block

@@ -371,14 +371,17 @@ Value getdifficulty(const Array& params, bool fHelp)
 
 Value settxfee(const Array& params, bool fHelp)
 {
-    if (fHelp || params.size() < 1 || params.size() > 1 || AmountFromValue(params[0]) < nMinTxFee)
+    if (fHelp || params.size() != 1)
         throw runtime_error(
             "settxfee <amount>\n"
-            "<amount> is a real and is rounded to the nearest 0.01");
+            "Sets the transaction fee per kB in ALIAS, used exactly as given (8 decimals).\n"
+            "<amount> must be at least the minimum fee of " + FormatMoney(nMinTxFee) + " ALIAS.");
 
-    nTransactionFee = AmountFromValue(params[0]);
-    nTransactionFee = (nTransactionFee / CENT) * CENT;  // round to cent
+    int64_t nFee = AmountFromValue(params[0]);
+    if (nFee < nMinTxFee)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Fee is below the minimum of " + FormatMoney(nMinTxFee) + " ALIAS");
 
+    nTransactionFee = nFee;
     return true;
 }
 

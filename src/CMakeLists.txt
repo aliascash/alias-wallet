@@ -155,6 +155,7 @@ target_sources(aliaswallet_lib
         ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcrawtransaction.cpp
         ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcserver.cpp
         ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcwallet.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcwalletui.cpp
         ${CMAKE_CURRENT_LIST_DIR}/script/script.cpp
         ${CMAKE_CURRENT_LIST_DIR}/crypto/scrypt.cpp
         ${CMAKE_CURRENT_LIST_DIR}/smsg/smessage.cpp

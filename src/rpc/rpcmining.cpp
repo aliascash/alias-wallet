@@ -128,6 +128,35 @@ Value getmininginfo(const Array& params, bool fHelp)
     return obj;
 }
 
+Value setstakingoption(const Array& params, bool fHelp)
+{
+    if (fHelp || params.size() != 2)
+        throw runtime_error(
+            "setstakingoption <name> <value>\n"
+            "Changes a staking option at runtime, as the 4.4.1 wallet's options page did:\n"
+            "  staking <true|false>      enable or disable staking\n"
+            "  stakingdonation <n>       percentage of stake rewards donated, negative counts as 0\n"
+            "  minstakeinterval <n>      minimum seconds between successful stakes\n"
+            "Not persisted: a restart applies -staking, -stakingdonation and -minstakeinterval again.");
+
+    std::string sName = params[0].get_str();
+    if (sName == "staking")
+    {
+        bool fEnable = params[1].get_bool();
+        SetBoolArg("-staking", fEnable);
+        fIsStakingEnabled = fEnable;
+    } else
+    if (sName == "stakingdonation")
+        nStakingDonation = std::max(params[1].get_int(), 0);
+    else
+    if (sName == "minstakeinterval")
+        nMinStakeInterval = params[1].get_int();
+    else
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown staking option: " + sName);
+
+    return Value::null;
+}
+
 Value getstakinginfo(const Array& params, bool fHelp)
 {
     if (fHelp || params.size() != 0)

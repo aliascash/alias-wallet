@@ -14,6 +14,8 @@
 #include "wallet/txdb.h"
 #include "anon/stealth.h"
 #include "anon/ringsig.h"
+#include "wallet/coincontrol.h"
+#include <algorithm>
 #include <sstream>
 
 using namespace json_spirit;
@@ -3094,3 +3096,893 @@ Value txnreport(const Array& params, bool fHelp)
 }
 
 
+
+// -- Ports of the 4.4.1 Qt wallet logic (SpectreBridge, WalletModel, AddressTableModel,
+//    CoinControlDialog) for the Electron UI. Error texts are the ones 4.4.1 showed.
+
+namespace {
+
+enum
+{
+    TXT_SPEC_TO_SPEC = 0,
+    TXT_SPEC_TO_ANON,
+    TXT_ANON_TO_ANON,
+    TXT_ANON_TO_SPEC,
+};
+
+struct RpcSendRecipient
+{
+    std::string address;
+    std::string narration;
+    int64_t amount;
+    int txnTypeInd;
+    int nRingSize;
+};
+
+struct AddressBookEntry
+{
+    std::string address;
+    std::string label;
+    bool fMine;
+    bool fStealth;
+};
+
+} // namespace
+
+[[noreturn]] static void ThrowSendError(const std::string& sError)
+{
+    throw JSONRPCError(RPC_WALLET_ERROR, sError);
+}
+
+static const char* const TX_REJECTED_TEXT = "Error: The transaction was rejected. This might happen if some of the coins in your wallet were already spent, such as if you used a copy of wallet.dat and coins were spent in the copy but not marked as spent here.";
+
+// 4.4.1 asked the user (ThreadSafeAskFee) before committing such a fee; the caller confirms with maxfee
+static bool FeeNeedsConfirmation(int64_t nFee, int64_t nMaxFee)
+{
+    return nFee >= nMinTxFee && nFee > nTransactionFee && nFee > nMaxFee;
+}
+
+static bool ValidateSendAddress(const std::string& sAddr)
+{
+    if (sAddr.length() > 75 && IsBIP32(sAddr.c_str()))
+        return true;
+
+    if (sAddr.length() > 75)
+        return IsStealthAddress(sAddr);
+
+    return CBitcoinAddress(sAddr).IsValid();
+}
+
+static std::vector<COutPoint> ParseOutPoints(const Array& inputs)
+{
+    // std::set: CCoinControl keeps a set, so duplicates collapse as in 4.4.1
+    std::set<COutPoint> setOutPoints;
+    for (const Value& input : inputs)
+    {
+        const Object& o = input.get_obj();
+
+        const Value& txid_v = find_value(o, "txid");
+        if (txid_v.type() != str_type)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, missing txid key");
+        std::string txid = txid_v.get_str();
+        if (!IsHex(txid))
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, expected hex txid");
+
+        const Value& vout_v = find_value(o, "vout");
+        if (vout_v.type() != int_type)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, missing vout key");
+        int nOutput = vout_v.get_int();
+        if (nOutput < 0)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, vout must be positive");
+
+        setOutPoints.insert(COutPoint(uint256(txid), nOutput));
+    };
+    return std::vector<COutPoint>(setOutPoints.begin(), setOutPoints.end());
+}
+
+// WalletModel::sendCoins (its stealth branch is unreachable: stealth recipients are rejected up front)
+static bool SendCoinsPublic(const std::vector<RpcSendRecipient>& recipients, const CCoinControl* coinControl, int64_t nMaxFee, int64_t& nFeeRequired, uint256& txid)
+{
+    int64_t total = 0;
+    std::set<std::string> setAddress;
+
+    for (const RpcSendRecipient& rcp : recipients)
+    {
+        if (!ValidateSendAddress(rcp.address))
+            ThrowSendError("The recipient address is not valid, please recheck.");
+
+        if (IsStealthAddress(rcp.address))
+            ThrowSendError("Only ALIAS from your Private balance can be send to a stealth address.");
+
+        setAddress.insert(rcp.address);
+
+        if (rcp.amount <= 0)
+            ThrowSendError("The amount to pay must be larger than 0.");
+
+        total += rcp.amount;
+    };
+
+    if (recipients.size() > setAddress.size())
+        ThrowSendError("Duplicate address found, can only send to each address once per send operation.");
+
+    int64_t nBalance = 0;
+    std::vector<COutput> vCoins;
+    pwalletMain->AvailableCoins(vCoins, true, coinControl);
+    for (const COutput& out : vCoins)
+        nBalance += out.tx->vout[out.i].nValue;
+
+    if (total > nBalance)
+        ThrowSendError("The amount exceeds your balance.");
+
+    CWalletTx wtx;
+    std::vector<std::pair<CExtKeyPair, uint32_t> > vecUpdate;
+    std::vector<std::pair<CScript, int64_t> > vecSend;
+
+    for (const RpcSendRecipient& rcp : recipients)
+    {
+        CScript scriptPubKey;
+
+        if (IsBIP32(rcp.address.c_str()))
+        {
+            CTxDestination dest = CBitcoinAddress(rcp.address).Get();
+            if (dest.type() != typeid(CExtKeyPair))
+                ThrowSendError("Error: Address is not an extended address.");
+
+            CExtKeyPair ek = boost::get<CExtKeyPair>(dest);
+            uint32_t nChildKey;
+            if (0 != pwalletMain->ExtKeyGetDestination(ek, scriptPubKey, nChildKey))
+                ThrowSendError("The recipient address is not valid, please recheck.");
+
+            vecUpdate.push_back(std::make_pair(ek, nChildKey));
+        } else
+        {
+            scriptPubKey.SetDestination(CBitcoinAddress(rcp.address).Get());
+        };
+
+        vecSend.push_back(std::make_pair(scriptPubKey, rcp.amount));
+
+        if (rcp.narration.length() > 0)
+        {
+            if (rcp.narration.length() > 24)
+                ThrowSendError("Error: Note is too long.");
+
+            std::vector<uint8_t> vNarr(rcp.narration.begin(), rcp.narration.end());
+            std::vector<uint8_t> vNDesc = {'n', 'p'};
+
+            CScript scriptN = CScript() << OP_RETURN << vNDesc << OP_RETURN << vNarr;
+            vecSend.push_back(std::make_pair(scriptN, 0));
+        };
+    };
+
+    int nChangePos = -1;
+    if (!pwalletMain->CreateTransaction(vecSend, wtx, nFeeRequired, nChangePos, coinControl))
+    {
+        if ((total + nFeeRequired) > nBalance)
+            ThrowSendError(strprintf("The total exceeds your balance when the %s ALIAS transaction fee is included.", FormatMoney(nFeeRequired)));
+        ThrowSendError("Error: Transaction creation failed.");
+    };
+
+    if (FeeNeedsConfirmation(nFeeRequired, nMaxFee))
+        return false;
+
+    std::map<CKeyID, CStealthAddress> mapPubStealth;
+    if (!pwalletMain->CommitTransaction(wtx, &mapPubStealth))
+        ThrowSendError(TX_REJECTED_TEXT);
+
+    for (const auto& [ek, nChildKey] : vecUpdate)
+        pwalletMain->ExtKeyUpdateLooseKey(ek, nChildKey, false);
+
+    txid = wtx.GetHash();
+    return true;
+}
+
+// WalletModel::sendCoinsAnon
+static bool SendCoinsAnon(const std::vector<RpcSendRecipient>& recipients, const CCoinControl* coinControl, int64_t nMaxFee, int64_t& nFeeRequired, uint256& txid)
+{
+    if (nNodeMode != NT_FULL)
+        ThrowSendError("Error: Must be in full mode to send anon.");
+
+    if (nBestHeight < GetNumBlocksOfPeers()-1)
+        ThrowSendError("Error generating transaction: Block chain must be fully synced first.");
+
+    if (vNodes.empty())
+        ThrowSendError("Error generating transaction: ALIAS is not connected!");
+
+    int inputTypes = -1;
+    int nRingSize = -1;
+    int64_t nTotalOut = 0;
+    for (const RpcSendRecipient& rcp : recipients)
+    {
+        int inputType = (rcp.txnTypeInd == TXT_ANON_TO_ANON || rcp.txnTypeInd == TXT_ANON_TO_SPEC) ? 1 : 0;
+
+        if (inputTypes == -1)
+            inputTypes = inputType;
+        else
+        if (inputTypes != inputType)
+            ThrowSendError("Error: Input Type Error.");
+
+        if (inputTypes == 1)
+        {
+            if (nRingSize == -1)
+                nRingSize = rcp.nRingSize;
+            else
+            if (nRingSize != rcp.nRingSize)
+                ThrowSendError("Error: Ring Size Error.");
+        };
+
+        if (rcp.amount <= 0)
+            ThrowSendError("The amount to pay must be larger than 0.");
+
+        nTotalOut += rcp.amount;
+    };
+
+    int64_t nBalance;
+    if (inputTypes == 0)
+    {
+        nBalance = pwalletMain->GetBalance();
+        if (nTotalOut > nBalance)
+            ThrowSendError("The amount exceeds your balance.");
+    } else
+    {
+        nBalance = pwalletMain->GetSpectreBalance();
+        if (nTotalOut > nBalance)
+            ThrowSendError("The amount exceeds your ALIAS balance.");
+    };
+
+    CWalletTx wtxNew;
+    wtxNew.nVersion = ANON_TXN_VERSION;
+
+    std::map<CScript, std::string> mapScriptNarr;
+    std::map<CKeyID, CStealthAddress> mapPubStealth;
+    std::vector<std::pair<CScript, int64_t> > vecSend;
+    std::vector<std::pair<CScript, int64_t> > vecChange;
+
+    for (const RpcSendRecipient& rcp : recipients)
+    {
+        CStealthAddress sxAddrTo;
+        if (!sxAddrTo.SetEncoded(rcp.address))
+            ThrowSendError(rcp.txnTypeInd == TXT_ANON_TO_SPEC
+                ? "Error: Invalid Stealth Address. Private to public conversion requires a stealth address."
+                : "Error: Invalid Stealth Address.");
+
+        std::string sNarr = rcp.narration;
+        CScript scriptNarration; // needed to match output id of narr
+
+        if (rcp.txnTypeInd == TXT_SPEC_TO_SPEC || rcp.txnTypeInd == TXT_ANON_TO_SPEC)
+        {
+            if (inputTypes == 1 && !pwalletMain->IsMine(sxAddrTo))
+                ThrowSendError("Transfer from Private to Public is only allowed within your account.");
+
+            std::string sError;
+            if (!pwalletMain->CreateStealthOutput(&sxAddrTo, rcp.amount, sNarr, vecSend, scriptNarration, sError))
+            {
+                LogPrintf("sendcoins: CreateStealthOutput failed %s.\n", sError.c_str());
+                ThrowSendError("Error generating transaction: " + sError);
+            };
+        } else
+        {
+            if (inputTypes == 0 && !pwalletMain->IsMine(sxAddrTo))
+                ThrowSendError("Transfer from Public to Private is only allowed within your account.");
+
+            if (!pwalletMain->CreateAnonOutputs(&sxAddrTo, rcp.amount, sNarr, vecSend, scriptNarration, &mapPubStealth))
+            {
+                LogPrintf("sendcoins: CreateAnonOutputs failed.\n");
+                ThrowSendError("Error generating transaction.");
+            };
+        };
+        if (scriptNarration.size() > 0)
+            mapScriptNarr[scriptNarration] = sNarr;
+    };
+
+    if (inputTypes == 0)
+    {
+        for (uint32_t i = 0; i < vecSend.size(); ++i)
+            wtxNew.vout.push_back(CTxOut(vecSend[i].second, vecSend[i].first));
+
+        int nChangePos = -1;
+        if (!pwalletMain->CreateTransaction(vecSend, wtxNew, nFeeRequired, nChangePos, coinControl))
+        {
+            if ((nTotalOut + nFeeRequired) > nBalance)
+                ThrowSendError(strprintf("The total exceeds your balance when the %s ALIAS transaction fee is included.", FormatMoney(nFeeRequired)));
+            ThrowSendError("Error: Transaction creation failed.");
+        };
+    } else
+    {
+        std::string sError;
+        if (!pwalletMain->AddAnonInputs(nRingSize == 1 ? RING_SIG_1 : RING_SIG_2, nTotalOut, nRingSize, vecSend, vecChange, wtxNew, nFeeRequired, false, sError))
+        {
+            if (nFeeRequired != MAX_MONEY && (nTotalOut + nFeeRequired) > nBalance)
+                ThrowSendError(strprintf("The total exceeds your private ALIAS balance when the %s ALIAS transaction fee is included.", FormatMoney(nFeeRequired)));
+
+            LogPrintf("sendcoins: AddAnonInputs failed %s.\n", sError.c_str());
+            ThrowSendError("Error generating transaction: " + sError);
+        };
+    };
+
+    for (const auto& [scriptNarration, sNarr] : mapScriptNarr)
+    {
+        std::string sError;
+        if (!pwalletMain->SaveNarrationOutput(wtxNew, scriptNarration, sNarr, sError))
+        {
+            LogPrintf("sendcoins: %s\n", sError.c_str());
+            ThrowSendError("Error generating transaction.");
+        };
+    };
+
+    if (FeeNeedsConfirmation(nFeeRequired, nMaxFee))
+        return false;
+
+    if (!pwalletMain->CommitTransaction(wtxNew, &mapPubStealth))
+    {
+        LogPrintf("Error: The transaction was rejected.  This might happen if some of the coins in your wallet were already spent, such as if you used a copy of wallet.dat and coins were spent in the copy but not marked as spent here.\n");
+        pwalletMain->UndoAnonTransaction(wtxNew, &mapPubStealth);
+        ThrowSendError(TX_REJECTED_TEXT);
+    };
+
+    txid = wtxNew.GetHash();
+    return true;
+}
+
+Value sendcoins(const Array& params, bool fHelp)
+{
+    if (fHelp || params.size() < 1 || params.size() > 3)
+        throw std::runtime_error(
+            "sendcoins <recipients> [coincontrol] [options]\n"
+            "Sends to all recipients in one transaction, as the 4.4.1 wallet's send page did.\n"
+            "<recipients> is a JSON array of {\"address\":str, \"amount\":real, \"narration\":str (optional), \"type\":int}\n"
+            "  type: 0 public to public, 1 public to private, 2 private to private, 3 private to public.\n"
+            "  All recipients must spend the same balance (types 0/1 or types 2/3).\n"
+            "[coincontrol] is {\"inputs\":[{\"txid\":hex, \"vout\":n}, ...], \"change\":public_address (optional)}\n"
+            "  and applies to public inputs only; may be null.\n"
+            "[options] is {\"maxfee\":satoshi}: the fee the user already accepted (default 0).\n"
+            "Returns {\"txid\":hex, \"fee\":real}, or {\"needfee\":satoshi} without sending when the fee\n"
+            "is above both the configured fee and maxfee; call again with maxfee set once the user accepts."
+            + HelpRequiringPassphrase());
+
+    const Array& arrRecipients = params[0].get_array();
+    if (arrRecipients.empty())
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, no recipients");
+
+    // -- SpectreBridge::addRecipient / sendCoins checks
+    std::vector<RpcSendRecipient> recipients;
+    int inputTypes = -1;
+    int nAnonOutputs = 0;
+    for (const Value& v : arrRecipients)
+    {
+        const Object& o = v.get_obj();
+        RpcSendRecipient rcp;
+
+        const Value& vAddress = find_value(o, "address");
+        if (vAddress.type() != str_type)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, missing address");
+        rcp.address = vAddress.get_str();
+
+        const Value& vAmount = find_value(o, "amount");
+        if (vAmount.type() != real_type && vAmount.type() != int_type)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, missing amount");
+        // zero and negative pass here so the 4.4.1 "must be larger than 0" check reports them
+        double dAmount = vAmount.get_real();
+        if (std::abs(dAmount) > (double)MAX_MONEY / COIN)
+            throw JSONRPCError(RPC_TYPE_ERROR, "Invalid amount");
+        rcp.amount = roundint64(dAmount * COIN);
+
+        const Value& vNarration = find_value(o, "narration");
+        if (vNarration.type() == str_type)
+            rcp.narration = vNarration.get_str();
+        else
+        if (vNarration.type() != null_type)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, narration must be a string");
+
+        const Value& vType = find_value(o, "type");
+        if (vType.type() != int_type)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, missing type");
+        rcp.txnTypeInd = vType.get_int();
+        rcp.nRingSize = GetRingSizeMinMax().first;
+
+        int inputType;
+        switch (rcp.txnTypeInd)
+        {
+            case TXT_SPEC_TO_SPEC:
+                inputType = 0;
+                break;
+            case TXT_SPEC_TO_ANON:
+                inputType = 0;
+                nAnonOutputs++;
+                break;
+            case TXT_ANON_TO_ANON:
+                inputType = 1;
+                nAnonOutputs++;
+                break;
+            case TXT_ANON_TO_SPEC:
+                inputType = 1;
+                break;
+            default:
+                ThrowSendError(strprintf("Unknown txn type detected %d.", rcp.txnTypeInd));
+        };
+
+        if (inputTypes == -1)
+            inputTypes = inputType;
+        else
+        if (inputTypes != inputType)
+            ThrowSendError("Input types must match for all recipients.");
+
+        recipients.push_back(rcp);
+    };
+
+    CCoinControl coinControl;
+    bool fUseCoinControl = params.size() > 1 && params[1].type() != null_type;
+    if (fUseCoinControl)
+    {
+        const Object& oCoinControl = params[1].get_obj();
+
+        const Value& vInputs = find_value(oCoinControl, "inputs");
+        if (vInputs.type() != null_type)
+        {
+            // -- only outputs the 4.4.1 coin control dialog offered (WalletModel::listCoins)
+            std::vector<COutput> vAvailable;
+            pwalletMain->AvailableCoins(vAvailable);
+            for (COutPoint& outpoint : ParseOutPoints(vInputs.get_array()))
+            {
+                bool fAvailable = std::any_of(vAvailable.begin(), vAvailable.end(), [&](const COutput& out)
+                    { return out.tx->GetHash() == outpoint.hash && (unsigned int)out.i == outpoint.n; });
+                if (!fAvailable)
+                    throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("Invalid parameter, coin control input not available: %s:%u", outpoint.hash.GetHex(), outpoint.n));
+                coinControl.Select(outpoint);
+            };
+        };
+
+        const Value& vChange = find_value(oCoinControl, "change");
+        if (vChange.type() == str_type && vChange.get_str().length() > 0)
+        {
+            CBitcoinAddress addrChange(vChange.get_str());
+            if (!addrChange.IsValid())
+                ThrowSendError("The change address is not valid, please recheck.");
+            coinControl.destChange = addrChange.Get();
+        } else
+        if (vChange.type() != null_type && vChange.type() != str_type)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, change must be a string");
+    };
+
+    int64_t nMaxFee = 0;
+    if (params.size() > 2 && params[2].type() != null_type)
+    {
+        const Value& vMaxFee = find_value(params[2].get_obj(), "maxfee");
+        if (vMaxFee.type() == int_type)
+            nMaxFee = vMaxFee.get_int64();
+        else
+        if (vMaxFee.type() != null_type)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, maxfee must be an integer (satoshi)");
+    };
+
+    EnsureWalletIsUnlocked();
+
+    int64_t nFee = 0;
+    uint256 txid;
+    bool fSent = (inputTypes == 1 || nAnonOutputs > 0)
+        ? SendCoinsAnon  (recipients, fUseCoinControl ? &coinControl : nullptr, nMaxFee, nFee, txid)
+        : SendCoinsPublic(recipients, fUseCoinControl ? &coinControl : nullptr, nMaxFee, nFee, txid);
+
+    Object result;
+    if (!fSent)
+    {
+        result.push_back(Pair("needfee", nFee));
+        return result;
+    };
+    result.push_back(Pair("txid", txid.GetHex()));
+    result.push_back(Pair("fee", ValueFromAmount(nFee)));
+    return result;
+}
+
+// AddressTablePriv::refreshAddressTable
+static std::vector<AddressBookEntry> ListAddressBookEntries()
+{
+    std::vector<AddressBookEntry> entries;
+
+    for (const auto& [dest, label] : pwalletMain->mapAddressBook)
+    {
+        if (IsStealthAddressMappingLabel(label))
+            continue;
+        entries.push_back({CBitcoinAddress(dest).ToString(), label, IsDestMine(*pwalletMain, dest), false});
+    };
+
+    for (const CStealthAddress& sxAddr : pwalletMain->stealthAddresses)
+        entries.push_back({sxAddr.Encoded(), sxAddr.label, sxAddr.scan_secret.size() > 0, true});
+
+    for (const auto& [id, ea] : pwalletMain->mapExtAccounts)
+        for (const auto& [sxId, aks] : ea->mapStealthKeys)
+            entries.push_back({aks.ToStealthAddress(), aks.sLabel, true, true});
+
+    std::stable_sort(entries.begin(), entries.end(), [](const AddressBookEntry& a, const AddressBookEntry& b)
+        { return a.address < b.address; });
+    return entries;
+}
+
+static const AddressBookEntry* FindAddressBookEntry(const std::vector<AddressBookEntry>& entries, const std::string& sAddress)
+{
+    for (const AddressBookEntry& entry : entries)
+        if (entry.address == sAddress)
+            return &entry;
+    return nullptr;
+}
+
+// AddressTableModel::addRow, Send branch
+static void AddressBookAdd(const std::string& strAddress, const std::string& strLabel)
+{
+    if (strAddress.length() > 75 && IsStealthAddress(strAddress))
+    {
+        CStealthAddress sxAddr;
+        if (!sxAddr.SetEncoded(strAddress))
+            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid Address.");
+
+        if (pwalletMain->HaveStealthAddress(sxAddr))
+            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Duplicate Address.");
+
+        sxAddr.label = strLabel;
+        pwalletMain->AddStealthAddress(sxAddr);
+    } else
+    {
+        // a BIP32 address only goes into mapAddressBook here, as in 4.4.1
+        if (!ValidateSendAddress(strAddress))
+            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid Address.");
+
+        if (pwalletMain->mapAddressBook.count(CBitcoinAddress(strAddress).Get()))
+            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Duplicate Address.");
+
+        pwalletMain->SetAddressBookName(CBitcoinAddress(strAddress).Get(), strLabel, NULL, true, true);
+    };
+}
+
+// AddressTableModel::labelForAddress, without the "(no label)" display text
+static std::string LabelForAddress(const std::vector<AddressBookEntry>& entries, const std::string& sAddress)
+{
+    if (sAddress.empty())
+        return "";
+
+    if (const AddressBookEntry* entry = FindAddressBookEntry(entries, sAddress))
+        return entry->label;
+
+    CStealthAddress sxAddr;
+    if (pwalletMain->GetStealthAddress(sAddress, sxAddr))
+        return sxAddr.label;
+
+    std::map<CTxDestination, std::string>::const_iterator mi = pwalletMain->mapAddressBook.find(CBitcoinAddress(sAddress).Get());
+    if (mi == pwalletMain->mapAddressBook.end())
+        return "";
+
+    // the entry may map to a stealth address
+    if (pwalletMain->GetStealthAddress(mi->second, sxAddr))
+        return sxAddr.label.empty() ? sxAddr.Encoded() : sxAddr.label;
+    return mi->second;
+}
+
+Value addressbook(const Array& params, bool fHelp)
+{
+    std::string sMode = params.size() > 0 ? params[0].get_str() : "";
+    bool fValid = (sMode == "list" && params.size() == 1)
+        || (sMode == "add" && (params.size() == 2 || params.size() == 3))
+        || (sMode == "label" && params.size() == 3)
+        || (sMode == "delete" && params.size() == 2);
+
+    if (fHelp || !fValid)
+        throw std::runtime_error(
+            "addressbook <mode> ...\n"
+            "addressbook list\n"
+            "  Lists all address book entries, own and foreign, public and private:\n"
+            "  [{\"address\":str, \"label\":str, \"ismine\":bool, \"stealth\":bool}, ...]\n"
+            "addressbook add <address> [label]\n"
+            "  Adds a public, private (stealth) or BIP32 contact. Returns the address.\n"
+            "addressbook label <address> <label>\n"
+            "  Sets the label of an entry, own or foreign; an unknown address is added as a contact.\n"
+            "addressbook delete <address>\n"
+            "  Deletes a contact. Own receiving addresses cannot be deleted.");
+
+    if (sMode == "list")
+    {
+        Array result;
+        for (const AddressBookEntry& entry : ListAddressBookEntries())
+        {
+            Object o;
+            o.push_back(Pair("address", entry.address));
+            o.push_back(Pair("label", entry.label));
+            o.push_back(Pair("ismine", entry.fMine));
+            o.push_back(Pair("stealth", entry.fStealth));
+            result.push_back(o);
+        };
+        return result;
+    };
+
+    std::string sAddress = params[1].get_str();
+
+    if (sMode == "add")
+    {
+        AddressBookAdd(sAddress, params.size() > 2 ? params[2].get_str() : "");
+        return sAddress;
+    };
+
+    std::vector<AddressBookEntry> entries = ListAddressBookEntries();
+    const AddressBookEntry* entry = FindAddressBookEntry(entries, sAddress);
+
+    if (sMode == "label")
+    {
+        // -- SpectreBridge::updateAddressLabel, then AddressTableModel::setData
+        std::string sLabel = params[2].get_str();
+        if (!entry)
+        {
+            AddressBookAdd(sAddress, sLabel);
+            return Value::null;
+        };
+
+        if (entry->label == sLabel)
+            return Value::null;
+
+        if (IsStealthAddress(sAddress))
+            pwalletMain->UpdateStealthAddress(sAddress, sLabel, false);
+        else
+            pwalletMain->SetAddressBookName(CBitcoinAddress(sAddress).Get(), sLabel);
+        return Value::null;
+    };
+
+    // -- delete: AddressTableModel::removeRows
+    if (!entry)
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Address not found in address book.");
+    if (entry->fMine)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Receiving addresses cannot be deleted.");
+
+    CTxDestination destDelete;
+    if (IsStealthAddress(sAddress))
+    {
+        CStealthAddress sxAddr;
+        if (sxAddr.SetEncoded(sAddress))
+            destDelete = sxAddr;
+        else
+            destDelete = CNoDestination();
+    } else
+    {
+        destDelete = CBitcoinAddress(sAddress).Get();
+    };
+    pwalletMain->DelAddressBookName(destDelete);
+    return Value::null;
+}
+
+// CoinControlDialog::getPriorityLabel
+static std::string GetPriorityLabel(double dPriority)
+{
+    if (dPriority > 576000ULL)
+    {
+        if      (dPriority > 5760000000ULL) return "highest";
+        else if (dPriority > 576000000ULL)  return "high";
+        else if (dPriority > 57600000ULL)   return "medium-high";
+        else                                return "medium";
+    }
+    if      (dPriority > 5760ULL) return "low-medium";
+    else if (dPriority > 58ULL)   return "low";
+    return "lowest";
+}
+
+// true if the output's key is known and uncompressed (180 byte input instead of 148)
+static bool IsUncompressedKeyOutput(const CTxOut& txout)
+{
+    CTxDestination address;
+    if (!ExtractDestination(txout.scriptPubKey, address))
+        return false;
+    CPubKey pubkey;
+    CKeyID* keyid = boost::get<CKeyID>(&address);
+    return keyid && pwalletMain->GetPubKey(*keyid, pubkey) && !pubkey.IsCompressed();
+}
+
+// CoinControlDialog::updateView in list mode, on WalletModel::listCoins
+static Array CoinControlList()
+{
+    std::vector<COutput> vCoins;
+    pwalletMain->AvailableCoins(vCoins);
+
+    // grouped by wallet address or stealth address, change put in the group of its source address
+    std::map<std::string, std::vector<std::pair<COutput, bool> > > mapCoins;
+    for (const COutput& out : vCoins)
+    {
+        COutput cout = out;
+        bool isChangeOutput = false;
+        while (pwalletMain->IsChange(cout.tx->vout[cout.i]) && cout.tx->vin.size() > 0 && pwalletMain->IsMine(cout.tx->vin[0]))
+        {
+            if (!pwalletMain->mapWallet.count(cout.tx->vin[0].prevout.hash))
+                break;
+            cout = COutput(&pwalletMain->mapWallet[cout.tx->vin[0].prevout.hash], cout.tx->vin[0].prevout.n, 0);
+            isChangeOutput = true;
+        };
+
+        CTxDestination address;
+        if (!ExtractDestination(cout.tx->vout[cout.i].scriptPubKey, address))
+            continue;
+
+        std::map<CTxDestination, std::string>::const_iterator mi = pwalletMain->mapAddressBook.find(address);
+        if (mi != pwalletMain->mapAddressBook.end() && IsStealthAddressMappingLabel(mi->second))
+        {
+            mapCoins[mi->second].push_back({out, isChangeOutput});
+            continue;
+        };
+
+        mapCoins[CBitcoinAddress(address).ToString()].push_back({out, isChangeOutput});
+    };
+
+    std::vector<AddressBookEntry> entries = ListAddressBookEntries();
+    Array result;
+    for (const auto& [coinGroupAddress, coins] : mapCoins)
+    {
+        std::string sWalletAddress = coinGroupAddress;
+        std::string sWalletLabel;
+        bool isStealthAddress = false;
+
+        CStealthAddress stealthAddress;
+        if (pwalletMain->GetStealthAddress(sWalletAddress, stealthAddress))
+        {
+            isStealthAddress = true;
+            sWalletAddress = stealthAddress.Encoded();
+            sWalletLabel = stealthAddress.label;
+        } else
+            sWalletLabel = LabelForAddress(entries, sWalletAddress);
+
+        Array outputs;
+        for (const auto& [out, isChange] : coins)
+        {
+            const CTxOut& txout = out.tx->vout[out.i];
+            int nInputSize = 148;
+
+            std::string sAddress;
+            CTxDestination outputAddress;
+            if (ExtractDestination(txout.scriptPubKey, outputAddress))
+            {
+                sAddress = CBitcoinAddress(outputAddress).ToString();
+                if (IsUncompressedKeyOutput(txout))
+                    nInputSize = 180;
+            };
+
+            std::string sLabel;
+            if (isChange)
+                sLabel = "(change)";
+            else
+                sLabel = isStealthAddress ? sWalletLabel : LabelForAddress(entries, sAddress);
+
+            double dPriority = ((double)txout.nValue / (nInputSize + 78)) * (out.nDepth+1); // 78 = 2 * 34 + 10
+
+            Object o;
+            o.push_back(Pair("txid", out.tx->GetHash().GetHex()));
+            o.push_back(Pair("vout", out.i));
+            o.push_back(Pair("amount", txout.nValue));
+            o.push_back(Pair("address", sAddress));
+            o.push_back(Pair("label", sLabel));
+            o.push_back(Pair("change", isChange));
+            o.push_back(Pair("date", out.tx->GetTxTime()));
+            o.push_back(Pair("confirmations", out.nDepth));
+            o.push_back(Pair("priority", dPriority));
+            o.push_back(Pair("priority_label", GetPriorityLabel(dPriority)));
+            o.push_back(Pair("immature_stake", out.tx->IsCoinStake() && out.tx->GetBlocksToMaturity() > 0 && out.tx->GetDepthInMainChain() > 0));
+            outputs.push_back(o);
+        };
+
+        Object group;
+        group.push_back(Pair("address", sWalletAddress));
+        group.push_back(Pair("label", sWalletLabel));
+        group.push_back(Pair("stealth", isStealthAddress));
+        group.push_back(Pair("outputs", outputs));
+        result.push_back(group);
+    };
+    return result;
+}
+
+// CoinControlDialog::updateLabels, on WalletModel::getOutputs
+static Object CoinControlLabels(const std::vector<COutPoint>& vSelected, const std::vector<int64_t>& vPayAmounts)
+{
+    int64_t nPayAmount = 0;
+    bool fLowOutput = false;
+    CTransaction txDummy;
+    for (int64_t amount : vPayAmounts)
+    {
+        nPayAmount += amount;
+
+        if (amount > 0)
+        {
+            if (amount < CENT)
+                fLowOutput = true;
+
+            txDummy.vout.push_back(CTxOut(amount, (CScript)std::vector<unsigned char>(24, 0)));
+        };
+    };
+
+    std::string sPriorityLabel;
+    int64_t nAmount = 0;
+    int64_t nPayFee = 0;
+    int64_t nAfterFee = 0;
+    int64_t nChange = 0;
+    unsigned int nBytes = 0;
+    unsigned int nBytesInputs = 0;
+    double dPriorityInputs = 0;
+    unsigned int nQuantity = 0;
+
+    for (const COutPoint& outpoint : vSelected)
+    {
+        // unknown outpoints are skipped, as getOutputs did
+        WalletTxMap::const_iterator mi = pwalletMain->mapWallet.find(outpoint.hash);
+        if (mi == pwalletMain->mapWallet.end() || outpoint.n >= mi->second.vout.size())
+            continue;
+        int nDepth = mi->second.GetDepthInMainChain();
+        if (nDepth < 0)
+            continue;
+
+        const CTxOut& txout = mi->second.vout[outpoint.n];
+        nQuantity++;
+        nAmount += txout.nValue;
+        dPriorityInputs += (double)txout.nValue * (nDepth+1);
+        nBytesInputs += IsUncompressedKeyOutput(txout) ? 180 : 148;
+    };
+
+    if (nQuantity > 0)
+    {
+        nBytes = nBytesInputs + ((vPayAmounts.size() > 0 ? vPayAmounts.size() + 1 : 2) * 34) + 10; // always assume +1 output for change here
+
+        double dPriority = dPriorityInputs / nBytes;
+        sPriorityLabel = GetPriorityLabel(dPriority);
+
+        int64_t nFee = nTransactionFee * (1 + (int64_t)nBytes / 1000);
+        int64_t nMinFee = txDummy.GetMinFee(1, GMF_SEND, nBytes);
+        nPayFee = std::max(nFee, nMinFee);
+
+        if (nPayAmount > 0)
+        {
+            nChange = nAmount - nPayFee - nPayAmount;
+
+            // sub-cent change is moved to the fee
+            if (nPayFee < CENT && nChange > 0 && nChange < CENT)
+            {
+                nPayFee = nChange;
+                nChange = 0;
+            };
+
+            if (nChange == 0)
+                nBytes -= 34;
+        };
+
+        nAfterFee = nAmount - nPayFee;
+        if (nAfterFee < 0)
+            nAfterFee = 0;
+    };
+
+    Object result;
+    result.push_back(Pair("quantity", (int)nQuantity));
+    result.push_back(Pair("amount", nAmount));
+    result.push_back(Pair("fee", nPayFee));
+    result.push_back(Pair("afterfee", nAfterFee));
+    result.push_back(Pair("bytes", (int)nBytes));
+    result.push_back(Pair("priority", sPriorityLabel));
+    result.push_back(Pair("low", fLowOutput ? "yes" : "no")); // 4.4.1 never set its DUST flag
+    result.push_back(Pair("change", nChange));
+    return result;
+}
+
+Value coincontrol(const Array& params, bool fHelp)
+{
+    std::string sMode = params.size() > 0 ? params[0].get_str() : "";
+    bool fValid = (sMode == "list" && params.size() == 1)
+        || (sMode == "labels" && (params.size() == 2 || params.size() == 3));
+
+    if (fHelp || !fValid)
+        throw std::runtime_error(
+            "coincontrol <mode> ...\n"
+            "coincontrol list\n"
+            "  Spendable public outputs grouped by wallet address, as the 4.4.1 coin control dialog showed them:\n"
+            "  [{\"address\", \"label\", \"stealth\", \"outputs\":[{\"txid\", \"vout\", \"amount\" (satoshi), \"address\", \"label\",\n"
+            "    \"change\", \"date\", \"confirmations\", \"priority\", \"priority_label\", \"immature_stake\"}, ...]}, ...]\n"
+            "coincontrol labels <selected> [payamounts]\n"
+            "  <selected> is [{\"txid\":hex, \"vout\":n}, ...], [payamounts] is [satoshi, ...].\n"
+            "  Returns the coin control summary: {\"quantity\", \"amount\", \"fee\", \"afterfee\", \"bytes\",\n"
+            "  \"priority\", \"low\", \"change\"} with amounts in satoshi. Unknown outputs are ignored.");
+
+    if (sMode == "list")
+        return CoinControlList();
+
+    std::vector<int64_t> vPayAmounts;
+    if (params.size() > 2)
+        for (const Value& v : params[2].get_array())
+            vPayAmounts.push_back(v.get_int64());
+
+    return CoinControlLabels(ParseOutPoints(params[1].get_array()), vPayAmounts);
+}

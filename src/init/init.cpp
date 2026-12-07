@@ -1130,12 +1130,12 @@ bool AppInit2(boost::thread_group& threadGroup)
 
     InitRPCMining();
 
-    // Mine proof-of-stake blocks in the background
+    // Mine proof-of-stake blocks in the background. The thread always runs so
+    // setstakingoption can enable staking later; it idles while disabled.
     fIsStakingEnabled = GetBoolArg("-staking", true);
-    if (!fIsStakingEnabled && !fHaveGUI)
+    if (!fIsStakingEnabled)
         LogPrintf("Staking disabled\n");
-    else
-        threadGroup.create_thread(boost::bind(&TraceThread<void (*)(CWallet*), CWallet*>, "miner", &ThreadStakeMiner, pwalletMain));
+    threadGroup.create_thread(boost::bind(&TraceThread<void (*)(CWallet*), CWallet*>, "miner", &ThreadStakeMiner, pwalletMain));
 
     if (nNodeMode != NT_FULL)
         pwalletMain->InitBloomFilter();
