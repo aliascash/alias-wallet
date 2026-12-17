@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 // SPDX-FileCopyrightText: © 2014 ShadowCoin Developers
@@ -8,7 +9,6 @@
 #define SPECTREGUI_H
 
 #include <QMainWindow>
-#include <QtWebView>
 #include <QWebChannel>
 #include <QSystemTrayIcon>
 #include <QLabel>

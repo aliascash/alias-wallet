@@ -1,75 +1,39 @@
-## Alias 4.4.1.4
+## ALIAS 5.1.0
 
-Rebuilds the Windows installer without the "Bootstrap Blockchain Data" option.
+The daemon behind the new desktop wallet. Includes the fixes shipped in the
+4.4.1.x line:
 
-The installer offered a component page where the blockchain bootstrap could be
-downloaded during setup. That option is gone and the component page with it, so
-setup now only installs the wallet. The wallet syncs from the network on first
-run as before.
+- Wallets that stopped syncing at one block with peers connected: the anon
+  output index is verified once at start and rebuilt from the block files if
+  incomplete, and a block whose anon transactions cannot be indexed is no
+  longer accepted.
+- Wallets that stopped downloading blocks and only continued after a restart:
+  the sync watchdog now re-requests blocks whenever the chain stops advancing.
+- A sixth seed node in the built-in list.
 
-The daemon itself is unchanged from 4.4.1.3. This release exists because the
-installer is compiled from the separate aliascash/installer repository during
-the release build, so a new build is what picks the change up.
-
-## Alias 4.4.1.3
-
-Fixes wallets that stop downloading blocks while connected to peers and only
-continue after a restart.
-
-The sync watchdog counted any received block, including tip blocks relayed by
-peers, as progress, so it never re-requested the blocks a stalled wallet was
-actually missing. And when it did fire, its request was dropped as a duplicate.
-The watchdog now measures whether the chain advanced, and its re-request is
-always sent. The log line `Sync stalled at <height>, getblocks to <peer>` shows
-it working.
-
-A sixth seed node is added to the built-in list so that new installs can find
-the network while the original seeds are being restored.
-
-## Alias 4.4.1.2
-
-Fixes wallets that stop syncing at one block while still connected to peers.
-
-Some nodes ended up with an incomplete anonymous-output index: a block was
-accepted while its anon outputs were not recorded. Every later block that spends
-one of those outputs then failed on that node only, with
-`CheckAnonInputsAB(): ... AnonOutput ... not found` in debug.log and a growing
-orphan count. Fresh installs never saw it, which is why a bootstrap "worked".
-
-- A block is no longer accepted when its anon transactions could not be indexed.
-- A block transaction that reuses a key image held only by an unconfirmed
-  mempool transaction now evicts that mempool transaction instead of failing.
-- On the first start after this update the wallet checks its anon index once
-  (a few minutes). If it is incomplete the wallet asks to be started again and
-  rebuilds the index from the local block files. No bootstrap or resync needed.
-- If a hole is found later at runtime the same rebuild is scheduled for the
-  next start and the wallet shows a warning.
-
-Coins and wallet.dat are not touched by any of this.
-
-## Alias V4
+## ALIAS V4
 
 > By downloading and using this software, you agree that 1/6 of the staking
 > rewards are contributed to a development fund. The development fund aims
-> to support the long term development and value of Alias. The fund is managed
-> by the Alias core team.
+> to support the long term development and value of ALIAS. The fund is managed
+> by the ALIAS core team.
 
-This is a major release and a **MANDATORY** update to the Alias software!
+This is a major release and a **MANDATORY** update to the ALIAS software!
 This update involves consensus changes (_details below_) and **you MUST
 update** your wallet software before:
 
 2019-09-27 (_27th September 2019_) @ 2000 hours (GMT)
 
 If you do not update your wallet software you will no longer be able to connect
-to the Alias network and you will no longer be able to conduct transactions on
+to the ALIAS network and you will no longer be able to conduct transactions on
 the network and you will no longer be able to deposit or withdraw your funds
 (public a/o private ALIAS) from the exchanges.
 
 ### Development Contribution Blocks (DCB)
 After 21/08/2018 @ 2200 hours (GMT) one in six (1 in 6) block rewards will be
-a designated DCB and will be sent to the Alias team development fund wallet.
-This fund will ensure a future for Alias and will enable us to pay for certain
-services, to hire contractors and to pay Alias core team members in ALIAS
+a designated DCB and will be sent to the ALIAS team development fund wallet.
+This fund will ensure a future for ALIAS and will enable us to pay for certain
+services, to hire contractors and to pay ALIAS core team members in ALIAS
 to enable them to work full time on the project. The further development
 depend on a source of steady funding. We believe this will give us the opportunity
 to produce better software and will create value for investors. We currently
@@ -78,10 +42,11 @@ have some very skilled developers working for us and we want to keep it that way
 ### Replay Protection
 We have implemented a check for DCBs and we have implemented a replay protection
 mechanism. This means that after 17/05/2019 @ 2000 hours (GMT) any wallets not
-updated will not be able to create transactions on the Alias V3 network.
+updated will not be able to create transactions on the ALIAS V3 network.
 
 ### Licensing
 
+- SPDX-FileCopyrightText: © 2025 ALIAS Developer
 - SPDX-FileCopyrightText: © 2020 Alias Developers
 - SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 - SPDX-FileCopyrightText: © 2014 ShadowCoin Developers

@@ -1,7 +1,15 @@
+# SPDX-FileCopyrightText: © 2025 ALIAS Developer
 # SPDX-FileCopyrightText: © 2020 Alias Developers
 # SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 #
 # SPDX-License-Identifier: MIT
+
+# Build outputs (per-OS, populated by the docker build scripts).
+dist/
+out/
+
+# Internal dev notes, planning docs, debug helpers — not for distribution.
+dev-notes/
 
 src/*.exe
 src/spectrecoin
@@ -10,7 +18,8 @@ src/aliaswallet
 src/aliaswalletd
 src/test_spectre
 src/build.h
-src/clientversion.h
+# src/clientversion.h is now a hand-maintained static file in the autotools
+# path (the old .h.in templating was orphaned). Keep it tracked.
 src/.libs
 .*.swp
 *.*~*

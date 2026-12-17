@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 //
@@ -7,7 +8,7 @@
 #include <limits>
 
 #include "bignum.h"
-#include "util.h"
+#include "util/util.h"
 
 BOOST_AUTO_TEST_SUITE(bignum_tests)
 

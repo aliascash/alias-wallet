@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.13)
-project(Alias
+project(ALIAS
         VERSION 4.3
         LANGUAGES
         CXX
@@ -13,10 +13,10 @@ project(Alias
 message(STATUS "")
 message(STATUS "=== Setting defaults =======================================================")
 # The version number.
-set(CLIENT_VERSION_MAJOR 4)
-set(CLIENT_VERSION_MINOR 4)
-set(CLIENT_VERSION_REVISION 1)
-set(CLIENT_VERSION_BUILD 4)
+set(CLIENT_VERSION_MAJOR 5)
+set(CLIENT_VERSION_MINOR 1)
+set(CLIENT_VERSION_REVISION 0)
+set(CLIENT_VERSION_BUILD 0)
 set(CLIENT_VERSION_GIT_SHA1 "---")
 set(VERSION_STRING "${CLIENT_VERSION_MAJOR}.${CLIENT_VERSION_MINOR}.${CLIENT_VERSION_REVISION}.${CLIENT_VERSION_BUILD}")
 #set(CMAKE_VERBOSE_MAKEFILE ON)
@@ -25,9 +25,20 @@ set(CMAKE_VERBOSE_MAKEFILE OFF)
 #set(ANDROID 1)
 set(ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/android")
 
-set(TOR_ARCHIVE_MAC_HASH "733380c234c8a4796d6bfefec536afd6469f8d7d")
-set(TOR_ARCHIVE_WIN64_HASH "36ab45ca414795560a4c946fcb49848b919569bf")
-set(TOR_ARCHIVE_WIN32_HASH "66cef46b02d6e788840899baca11e2a2f9f5241a")
+# Tor for Windows and macOS comes from the official Tor Project expert bundle
+# rather than the prebuilt aliascash/resources zips, which were frozen at
+# Tor 0.4.5.8 (Windows, 2021) and Tor 0.4.1.5 (macOS, 2019).
+# Hashes are from https://dist.torproject.org/torbrowser/<ver>/sha256sums-unsigned-build.txt
+set(TOR_BUNDLE_VERSION "15.0.23")
+set(TOR_BUNDLE_WIN64_HASH "231dad6b9cb401a54c260db7046965ef04e4f72ff071b140d423fb5da281ab1e")
+set(TOR_BUNDLE_WIN32_HASH "1e4de9a4f1d99b8f40b5e0c75f3dcc3ea51b0aeab040d48fd23881e9fa94979a")
+set(TOR_BUNDLE_MAC_X86_64_HASH "be1be1cb13cd093713f02a0beade0d2471b61119011bfeb0efc08353eadf2e4e")
+set(TOR_BUNDLE_MAC_AARCH64_HASH "e8ea3f667c83309abad34280f0f9e1cfae52843da6b8db111ca15d6221051db5")
+set(TOR_BUNDLE_LINUX_X86_64_HASH "08d49de27f542b8f73e2014e064d8320562b5d20019c03d4725c5a5249d97985")
+# dist.torproject.org serves only current releases and deletes superseded ones,
+# which breaks a pinned version as soon as Tor Browser updates. The archive
+# keeps every release, so pin against that instead.
+set(TOR_BUNDLE_BASE_URL "https://archive.torproject.org/tor-package-archive/torbrowser")
 set(VCRUNTIME_ARCHIVE_WIN64_HASH "85cffbf41e957dcc9c5dd528af84c03474e76b8c")
 set(VCRUNTIME_ARCHIVE_WIN32_HASH "9af511350e0772bf1f543abd375304af2e616273")
 
@@ -143,8 +154,13 @@ message(STATUS "Building in '${CMAKE_BUILD_TYPE}' mode")
 # Env var BOOST_ROOT should point to local Boost installation
 message(STATUS "")
 message(STATUS "=== Boost ==================================================================")
-if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND ENABLE_GUI)
     message(STATUS "Using dynamic Boost libs on Mac")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    # Daemon-only build: link Boost statically so the binary the desktop app
+    # ships does not depend on the Homebrew prefix of the build machine.
+    message(STATUS "Using static Boost libs for the Mac daemon")
+    set(Boost_USE_STATIC_LIBS ON)
 else()
     set(Boost_USE_STATIC_LIBS ON)
     set(Boost_USE_STATIC_RUNTIME ON)
@@ -304,32 +320,128 @@ endif ()
 message(STATUS "")
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     message(STATUS "=== Tor binary archive =====================================================")
+    if (CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+        set(TOR_BUNDLE_ARCH "aarch64")
+        set(TOR_BUNDLE_HASH "${TOR_BUNDLE_MAC_AARCH64_HASH}")
+    else()
+        set(TOR_BUNDLE_ARCH "x86_64")
+        set(TOR_BUNDLE_HASH "${TOR_BUNDLE_MAC_X86_64_HASH}")
+    endif()
+    set(TOR_BUNDLE_NAME "tor-expert-bundle-macos-${TOR_BUNDLE_ARCH}-${TOR_BUNDLE_VERSION}.tar.gz")
     if (NOT TOR_ARCHIVE)
+        message(STATUS "Downloading Tor expert bundle ${TOR_BUNDLE_VERSION} (${TOR_BUNDLE_ARCH})")
         include(DownloadFile)
-        set(TOR_ARCHIVE "${CMAKE_BINARY_DIR}/Tor.libraries.MacOS.zip")
-        download_file(https://github.com/aliascash/resources/raw/main/resources/Tor.libraries.MacOS.zip ${TOR_ARCHIVE} SHA1 ${TOR_ARCHIVE_MAC_HASH})
+        set(TOR_ARCHIVE "${CMAKE_BINARY_DIR}/${TOR_BUNDLE_NAME}")
+        download_file(${TOR_BUNDLE_BASE_URL}/${TOR_BUNDLE_VERSION}/${TOR_BUNDLE_NAME} ${TOR_ARCHIVE} SHA256 ${TOR_BUNDLE_HASH})
+    endif ()
+
+    # The daemon starts Tor as ./tor.real from the Tor/ folder next to the binary
+    # (src/net/net.cpp), so stage the bundle into that layout.
+    set(TOR_STAGE_DIR "${CMAKE_BINARY_DIR}/tor-stage")
+    if (NOT EXISTS "${TOR_STAGE_DIR}/Tor/tor.real")
+        file(REMOVE_RECURSE "${TOR_STAGE_DIR}")
+        file(MAKE_DIRECTORY "${TOR_STAGE_DIR}/unpack")
+        execute_process(
+                COMMAND ${CMAKE_COMMAND} -E tar xzf ${TOR_ARCHIVE}
+                WORKING_DIRECTORY "${TOR_STAGE_DIR}/unpack"
+                RESULT_VARIABLE torUnpackResult)
+        if (NOT torUnpackResult EQUAL 0)
+            message(FATAL_ERROR "Failed to unpack Tor expert bundle ${TOR_ARCHIVE}")
+        endif ()
+        file(MAKE_DIRECTORY "${TOR_STAGE_DIR}/Tor")
+        file(COPY "${TOR_STAGE_DIR}/unpack/tor/" DESTINATION "${TOR_STAGE_DIR}/Tor"
+                USE_SOURCE_PERMISSIONS)
+        file(COPY "${TOR_STAGE_DIR}/unpack/data/geoip" "${TOR_STAGE_DIR}/unpack/data/geoip6"
+                DESTINATION "${TOR_STAGE_DIR}/Tor")
+        file(RENAME "${TOR_STAGE_DIR}/Tor/tor" "${TOR_STAGE_DIR}/Tor/tor.real")
+        # torrc-defaults references PluggableTransports/lyrebird
+        file(RENAME "${TOR_STAGE_DIR}/Tor/pluggable_transports" "${TOR_STAGE_DIR}/Tor/PluggableTransports")
+        # Ship ALIAS' torrc-defaults, not the Tor Browser one from the bundle
+        file(COPY "${CMAKE_SOURCE_DIR}/src/osx/torrc-defaults" DESTINATION "${TOR_STAGE_DIR}/Tor")
+        file(REMOVE_RECURSE "${TOR_STAGE_DIR}/unpack")
+    endif ()
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(STATUS "=== Tor binary archive =====================================================")
+    set(TOR_BUNDLE_NAME "tor-expert-bundle-linux-x86_64-${TOR_BUNDLE_VERSION}.tar.gz")
+    if (NOT TOR_ARCHIVE)
+        message(STATUS "Downloading Tor expert bundle ${TOR_BUNDLE_VERSION} (x86_64)")
+        include(DownloadFile)
+        set(TOR_ARCHIVE "${CMAKE_BINARY_DIR}/${TOR_BUNDLE_NAME}")
+        download_file(${TOR_BUNDLE_BASE_URL}/${TOR_BUNDLE_VERSION}/${TOR_BUNDLE_NAME} ${TOR_ARCHIVE} SHA256 ${TOR_BUNDLE_LINUX_X86_64_HASH})
+    endif ()
+
+    # Same Tor/tor.real layout as macOS, so run_tor() has one path to look for.
+    # Linux writes its own torrc-defaults into the data dir at runtime, so the
+    # one from the bundle is not shipped.
+    set(TOR_STAGE_DIR "${CMAKE_BINARY_DIR}/tor-stage")
+    if (NOT EXISTS "${TOR_STAGE_DIR}/Tor/tor.real")
+        file(REMOVE_RECURSE "${TOR_STAGE_DIR}")
+        file(MAKE_DIRECTORY "${TOR_STAGE_DIR}/unpack")
+        execute_process(
+                COMMAND ${CMAKE_COMMAND} -E tar xzf ${TOR_ARCHIVE}
+                WORKING_DIRECTORY "${TOR_STAGE_DIR}/unpack"
+                RESULT_VARIABLE torUnpackResult)
+        if (NOT torUnpackResult EQUAL 0)
+            message(FATAL_ERROR "Failed to unpack Tor expert bundle ${TOR_ARCHIVE}")
+        endif ()
+        file(MAKE_DIRECTORY "${TOR_STAGE_DIR}/Tor")
+        # tor ships its own libssl/libcrypto/libevent beside the binary; keep the
+        # executable bits so they stay loadable.
+        file(COPY "${TOR_STAGE_DIR}/unpack/tor/" DESTINATION "${TOR_STAGE_DIR}/Tor"
+                USE_SOURCE_PERMISSIONS)
+        file(COPY "${TOR_STAGE_DIR}/unpack/data/geoip" "${TOR_STAGE_DIR}/unpack/data/geoip6"
+                DESTINATION "${TOR_STAGE_DIR}/Tor")
+        file(RENAME "${TOR_STAGE_DIR}/Tor/tor" "${TOR_STAGE_DIR}/Tor/tor.real")
+        file(REMOVE_RECURSE "${TOR_STAGE_DIR}/unpack")
     endif ()
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     message(STATUS "=== Tor and VCRuntime binary archives ======================================")
     if (CMAKE_CL_64)
         message(STATUS "Using x64 archives")
         set(WINDOWS_ARCH_SUFFIX "Win64")
-        set(WINDOWS_TOR_ARCHIVE_HASH "${TOR_ARCHIVE_WIN64_HASH}")
+        set(TOR_BUNDLE_ARCH "x86_64")
+        set(TOR_BUNDLE_HASH "${TOR_BUNDLE_WIN64_HASH}")
         set(WINDOWS_VCRUNTIME_ARCHIVE_HASH "${VCRUNTIME_ARCHIVE_WIN64_HASH}")
     else()
         message(STATUS "Using x86 archives")
         set(WINDOWS_ARCH_SUFFIX "Win32")
-        set(WINDOWS_TOR_ARCHIVE_HASH "${TOR_ARCHIVE_WIN32_HASH}")
+        set(TOR_BUNDLE_ARCH "i686")
+        set(TOR_BUNDLE_HASH "${TOR_BUNDLE_WIN32_HASH}")
         set(WINDOWS_VCRUNTIME_ARCHIVE_HASH "${VCRUNTIME_ARCHIVE_WIN32_HASH}")
     endif()
+    set(TOR_BUNDLE_NAME "tor-expert-bundle-windows-${TOR_BUNDLE_ARCH}-${TOR_BUNDLE_VERSION}.tar.gz")
     if (NOT TOR_ARCHIVE)
-        message(STATUS "Downloading Tor archive")
+        message(STATUS "Downloading Tor expert bundle ${TOR_BUNDLE_VERSION} (${TOR_BUNDLE_ARCH})")
         include(DownloadFile)
-        set(TOR_ARCHIVE "${CMAKE_BINARY_DIR}/Tor.libraries.${WINDOWS_ARCH_SUFFIX}.zip")
-        download_file(https://github.com/aliascash/resources/raw/main/resources/Tor.libraries.${WINDOWS_ARCH_SUFFIX}.zip ${TOR_ARCHIVE} SHA1 ${WINDOWS_TOR_ARCHIVE_HASH})
+        set(TOR_ARCHIVE "${CMAKE_BINARY_DIR}/${TOR_BUNDLE_NAME}")
+        download_file(${TOR_BUNDLE_BASE_URL}/${TOR_BUNDLE_VERSION}/${TOR_BUNDLE_NAME} ${TOR_ARCHIVE} SHA256 ${TOR_BUNDLE_HASH})
     else()
         message(STATUS "Using Tor archive from given path")
     endif()
+
+    # The expert bundle lays out tor/ and data/, but the daemon launches Tor via
+    # CreateProcessA("Tor/tor.exe", ...), so stage it into the Tor/ layout it expects.
+    set(TOR_STAGE_DIR "${CMAKE_BINARY_DIR}/tor-stage")
+    if (NOT EXISTS "${TOR_STAGE_DIR}/Tor/tor.exe")
+        file(REMOVE_RECURSE "${TOR_STAGE_DIR}")
+        file(MAKE_DIRECTORY "${TOR_STAGE_DIR}/unpack")
+        execute_process(
+                COMMAND ${CMAKE_COMMAND} -E tar xzf ${TOR_ARCHIVE}
+                WORKING_DIRECTORY "${TOR_STAGE_DIR}/unpack"
+                RESULT_VARIABLE torUnpackResult)
+        if (NOT torUnpackResult EQUAL 0)
+            message(FATAL_ERROR "Failed to unpack Tor expert bundle ${TOR_ARCHIVE}")
+        endif ()
+        file(MAKE_DIRECTORY "${TOR_STAGE_DIR}/Tor")
+        file(COPY "${TOR_STAGE_DIR}/unpack/tor/" DESTINATION "${TOR_STAGE_DIR}/Tor")
+        file(COPY "${TOR_STAGE_DIR}/unpack/data/geoip" "${TOR_STAGE_DIR}/unpack/data/geoip6"
+                DESTINATION "${TOR_STAGE_DIR}/Tor")
+        # torrc-defaults references PluggableTransports\lyrebird.exe
+        file(RENAME "${TOR_STAGE_DIR}/Tor/pluggable_transports" "${TOR_STAGE_DIR}/Tor/PluggableTransports")
+        # Ship ALIAS' torrc-defaults, not the Tor Browser one from the bundle
+        file(COPY "${CMAKE_SOURCE_DIR}/src/win/torrc-defaults" DESTINATION "${TOR_STAGE_DIR}/Tor")
+        file(REMOVE_RECURSE "${TOR_STAGE_DIR}/unpack")
+    endif ()
     if (NOT VCRUNTIME_ARCHIVE)
         message(STATUS "Downloading VCRuntime archive")
         include(DownloadFile)

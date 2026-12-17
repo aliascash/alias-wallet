@@ -77,7 +77,10 @@ namespace json_spirit
 
             const wint_t unsigned_c( ( c >= 0 ) ? c : 256 + c );
 
-            if( iswprint( unsigned_c ) )
+            // Bytes of a UTF-8 sequence go out as they are: escaped one by one
+            // as \u00XX they decoded to wrong characters, e.g. "e\u00CC\u0081"
+            // for the "è" of a French mnemonic word or a label.
+            if( unsigned_c >= 0x80 || iswprint( unsigned_c ) )
             {
                 result += c;
             }

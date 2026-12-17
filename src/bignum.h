@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 // SPDX-FileCopyrightText: © 2009 Bitcoin Developers
@@ -10,7 +11,7 @@
 
 #include "serialize.h"
 #include "uint256.h"
-#include "version.h"
+#include "util/version.h"
 
 #include <openssl/bn.h>
 

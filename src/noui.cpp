@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 // SPDX-FileCopyrightText: © 2010 Satoshi Nakamoto
@@ -6,8 +7,8 @@
 // SPDX-License-Identifier: MIT
 
 #include "interface.h"
-#include "init.h"
-#include "rpcserver.h"
+#include "init/init.h"
+#include "rpc/rpcserver.h"
 
 #include <string>
 

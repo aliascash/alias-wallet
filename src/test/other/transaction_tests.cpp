@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 //
@@ -9,7 +10,7 @@
 #include "json/json_spirit_writer_template.h"
 
 #include "main.h"
-#include "wallet.h"
+#include "wallet/wallet.h"
 
 using namespace std;
 using namespace json_spirit;

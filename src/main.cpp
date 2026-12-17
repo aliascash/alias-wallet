@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 // SPDX-FileCopyrightText: © 2009 Bitcoin Developers
@@ -9,15 +10,16 @@
 #include <boost/filesystem.hpp>
 #include <boost/filesystem/fstream.hpp>
 #include <fstream>
+#include <functional>
 
 #include "alert.h"
 #include "checkpoints.h"
-#include "db.h"
-#include "txdb.h"
-#include "net.h"
-#include "init.h"
+#include "wallet/db.h"
+#include "wallet/txdb.h"
+#include "net/net.h"
+#include "init/init.h"
 #include "interface.h"
-#include "kernel.h"
+#include "pos/kernel.h"
 
 
 using namespace std;
@@ -2674,7 +2676,21 @@ bool CTransaction::ConnectInputs(CTxDB& txdb, MapPrevTx inputs, map<uint256, CTx
             if (!CheckAnonInputs(txdb, nSumAnon, fInvalid, true))
             {
                 if (fInvalid)
+                {
+                    // A ring member missing from our own index fails exactly like
+                    // an invalid txn. On the block path, check the index once per
+                    // run; if it has holes the block is fine and this node is what
+                    // needs fixing.
+                    static bool fIndexChecked = false;
+                    if (fBlock && !fIndexChecked && !fReindexing)
+                    {
+                        fIndexChecked = true;
+                        int nMissing = 0;
+                        if (!VerifyAnonIndex(txdb, nMissing) && pindexBest)
+                            ScheduleAnonIndexRebuild(pindexBest->GetBlockHash());
+                    }
                     return DoS(100, error("ConnectInputs() : CheckAnonInputs found invalid tx %s", GetHash().ToString().substr(0,10).c_str()));
+                }
                 return false;
             };
 
@@ -2867,20 +2883,7 @@ bool CBlock::ConnectBlock(CTxDB& txdb, CBlockIndex* pindex, bool fJustCheck)
                 if (!tx.CheckAnonInputs(txdb, nTxAnonIn, fInvalid, true))
                 {
                     if (fInvalid)
-                    {
-                        // A ring member missing from our own index fails exactly like
-                        // an invalid txn. Check the index once per run; if it has
-                        // holes the block is fine and this node is what needs fixing.
-                        static bool fIndexChecked = false;
-                        if (!fIndexChecked && !fReindexing)
-                        {
-                            fIndexChecked = true;
-                            int nMissing = 0;
-                            if (!VerifyAnonIndex(txdb, nMissing))
-                                ScheduleAnonIndexRebuild(GetHash());
-                        }
                         return error("ConnectBlock() : CheckAnonInputs found invalid tx %s", tx.GetHash().ToString().substr(0,10).c_str());
-                    }
                     return false;
                 }
 
@@ -3113,8 +3116,6 @@ bool CBlock::SetBestChainInner(CTxDB& txdb, CBlockIndex *pindexNew)
     if (!txdb.TxnCommit())
         return error("SetBestChain() : TxnCommit failed");
 
-    nTimeLastMblkRecv = GetTime(); // sync watchdog: chain advanced
-
     // Add to current best branch
     pindexNew->pprev->pnext = pindexNew;
 
@@ -3222,6 +3223,12 @@ bool CBlock::SetBestChain(CTxDB& txdb, CBlockIndex* pindexNew)
       CBigNum(nBestChainTrust).ToString(),
       nBestBlockTrust.Get64(),
       DateTimeStrFormat("%x %H:%M:%S", pindexBest->GetBlockTime()));
+
+    // Stamp the IBD-stall watchdog clock — we ACTUALLY connected a
+    // block, not just received one as an orphan. SendMessages() reads
+    // this to decide whether to force a getblocks retry against a
+    // different peer when the chain stops advancing.
+    nTimeLastBlockAccepted = GetTime();
 
     // Check the version of the last 100 blocks to see if we need to upgrade:
     if (!fIsInitialDownload)
@@ -3789,6 +3796,12 @@ bool CBlock::AcceptBlock()
     if (mi == mapBlockIndex.end())
         return DoS(10, error("AcceptBlock() : prev block not found"));
     CBlockIndex* pindexPrev = (*mi).second;
+    // Refuse to build on a chain operator or auto-recovery has flagged. The
+    // ProcessBlock entry check covers the normal incoming-block path; this
+    // mirrors it for callers that reach AcceptBlock directly (e.g. orphan
+    // reconnect loop).
+    if (!pindexPrev->IsValid())
+        return error("AcceptBlock() : prev block %s is in invalid set", hashPrevBlock.ToString());
     int nHeight = pindexPrev->nHeight+1;
 
     if (Params().IsProtocolV2(nHeight) && nVersion < 7)
@@ -3971,6 +3984,88 @@ void CChain::SetTip(CBlockIndex *pindex) {
 }
 
 
+// Walk a block's chain descendants via pnext and apply fn to each. Used by
+// InvalidateBlock to flag descendants on the active chain and by
+// ReconsiderBlock to clear them. Note we only follow pnext (active chain)
+// because off-chain descendants don't extend the tip; if a peer later
+// re-serves them, the parent check in AcceptBlock catches it.
+static void WalkActiveDescendants(CBlockIndex* pstart, std::function<void(CBlockIndex*)> fn)
+{
+    for (CBlockIndex* p = pstart ? pstart->pnext : NULL; p != NULL; p = p->pnext)
+        fn(p);
+}
+
+bool InvalidateBlock(const uint256& hash)
+{
+    LOCK(cs_main);
+
+    auto mi = mapBlockIndex.find(hash);
+    if (mi == mapBlockIndex.end())
+        return error("InvalidateBlock: block %s not in index", hash.ToString());
+    CBlockIndex* pindex = mi->second;
+
+    // Flag the block and any on-chain descendants. Collect descendants first
+    // so a single batched txdb write commits the lot.
+    std::vector<CBlockIndex*> vTouched;
+    pindex->SetInvalid();
+    vTouched.push_back(pindex);
+    WalkActiveDescendants(pindex, [&](CBlockIndex* p) {
+        p->SetInvalid();
+        vTouched.push_back(p);
+    });
+
+    CTxDB txdb;
+    for (CBlockIndex* p : vTouched) {
+        if (!txdb.WriteBlockIndex(CDiskBlockIndex(p)))
+            return error("InvalidateBlock: WriteBlockIndex failed for %s", p->GetBlockHash().ToString());
+    }
+
+    // If the invalidated block is on the active chain, retreat the tip to
+    // its parent. We use the existing SetBestChain machinery so all the
+    // reorg-aware accounting (stake-modifier rewind, money supply, wallet
+    // notifications) runs as it would for a normal reorg.
+    if (pindex->IsInMainChain() && pindex->pprev) {
+        CBlock blockPrev;
+        if (!blockPrev.ReadFromDisk(pindex->pprev))
+            return error("InvalidateBlock: ReadFromDisk(parent) failed");
+        if (!blockPrev.SetBestChain(txdb, pindex->pprev))
+            return error("InvalidateBlock: SetBestChain(parent) failed");
+        pindex->pprev->pnext = NULL;
+    }
+
+    LogPrintf("InvalidateBlock: %s at height %d marked invalid (+%d descendants); chain tip now %d\n",
+              hash.ToString(), pindex->nHeight, (int)vTouched.size() - 1, nBestHeight);
+    return true;
+}
+
+bool ReconsiderBlock(const uint256& hash)
+{
+    LOCK(cs_main);
+
+    auto mi = mapBlockIndex.find(hash);
+    if (mi == mapBlockIndex.end())
+        return error("ReconsiderBlock: block %s not in index", hash.ToString());
+    CBlockIndex* pindex = mi->second;
+
+    std::vector<CBlockIndex*> vTouched;
+    pindex->ClearInvalid();
+    vTouched.push_back(pindex);
+    WalkActiveDescendants(pindex, [&](CBlockIndex* p) {
+        p->ClearInvalid();
+        vTouched.push_back(p);
+    });
+
+    CTxDB txdb;
+    for (CBlockIndex* p : vTouched) {
+        if (!txdb.WriteBlockIndex(CDiskBlockIndex(p)))
+            return error("ReconsiderBlock: WriteBlockIndex failed for %s", p->GetBlockHash().ToString());
+    }
+
+    LogPrintf("ReconsiderBlock: %s at height %d cleared (+%d descendants)\n",
+              hash.ToString(), pindex->nHeight, (int)vTouched.size() - 1);
+    return true;
+}
+
 bool ProcessBlock(CNode* pfrom, CBlock* pblock, uint256& hash)
 {
     AssertLockHeld(cs_main);
@@ -3983,6 +4078,13 @@ bool ProcessBlock(CNode* pfrom, CBlock* pblock, uint256& hash)
         return error("ProcessBlock() : already have block %d %s", mapBlockIndex[hash]->nHeight, strHash.c_str());
     if (mapOrphanBlocks.count(hash))
         return error("ProcessBlock() : already have block (orphan) %s", strHash.c_str());
+
+    // Refuse blocks whose parent has been marked invalid (operator action or
+    // auto-detected divergence). Without this, peers could re-feed us the
+    // same wrong-fork chain after a manual invalidateblock.
+    auto miPrev = mapBlockIndex.find(pblock->hashPrevBlock);
+    if (miPrev != mapBlockIndex.end() && !miPrev->second->IsValid())
+        return error("ProcessBlock() : parent %s is in invalid set", pblock->hashPrevBlock.ToString());
 
     // ppcoin: check proof-of-stake
     // Limited duplicity on stake: prevents block flood attack
@@ -4330,7 +4432,7 @@ bool CheckDiskSpace(uint64_t nAdditionalBytes)
         string strMessage = _("Warning: Disk space is low!");
         strMiscWarning = strMessage;
         LogPrintf("*** %s\n", strMessage.c_str());
-        uiInterface.ThreadSafeMessageBox(strMessage, "Alias", CClientUIInterface::BTN_OK | CClientUIInterface::ICON_WARNING | CClientUIInterface::MODAL);
+        uiInterface.ThreadSafeMessageBox(strMessage, "ALIAS", CClientUIInterface::BTN_OK | CClientUIInterface::ICON_WARNING | CClientUIInterface::MODAL);
         StartShutdown();
         return false;
     }
@@ -5962,9 +6064,14 @@ bool static ProcessMessage(CNode* pfrom, string strCommand, CDataStream& vRecv, 
         };
 
         LogPrintf("Received mblk %d\n", nBlocks);
-        // nTimeLastMblkRecv is advanced in SetBestChainInner, when a block actually
-        // extends the chain. Relayed tip blocks arrive here constantly as orphans
-        // while syncing and must not keep the sync watchdog quiet.
+        nTimeLastMblkRecv = GetTime();
+        // Bootstrap the orphan-stall watchdog clock on the very first
+        // mblk arrival of this session. After this, the watchdog only
+        // resets when SetBestChain actually advances the chain — so if
+        // every subsequent mblk is an orphan, BLOCK_ACCEPT_STALL_TIMEOUT
+        // eventually fires and SendMessages() forces a fresh getblocks.
+        if (nTimeLastBlockAccepted == 0)
+            nTimeLastBlockAccepted = GetTime();
 
         {
             for (uint32_t i = 0; i < nBlocks; ++i)
@@ -6887,21 +6994,34 @@ bool SendMessages(CNode* pto, std::vector<CNode*> &vNodesCopy, bool fSendTrickle
     if (!vGetData.empty())
         pto->PushMessage("getdata", vGetData);
 
-    // - If a peer is well ahead and the chain has not advanced for
-    //   MBLK_RECEIVE_TIMEOUT, ask that peer for blocks again. The dedup inside
-    //   PushGetBlocks is cleared first: it would otherwise drop the request,
-    //   since a stalled node asks from the same height every time.
-    if (nTimeLastMblkRecv == 0)
-        nTimeLastMblkRecv = nTimeNow;
+    // IBD stall watchdog. Two trigger conditions:
+    //   (a) No mblk message received for MBLK_RECEIVE_TIMEOUT (60 s).
+    //       The "peer went silent" case.
+    //   (b) No block ACCEPTED for BLOCK_ACCEPT_STALL_TIMEOUT (5 min)
+    //       even though mblks may still be flowing. This catches the
+    //       "every received block is an orphan, mapOrphanBlocks grows
+    //       without bound, MBLK_RECEIVE_TIMEOUT never fires because
+    //       nTimeLastMblkRecv keeps getting refreshed" stall pattern.
+    //
+    // Either way the fix is the same: send a fresh getblocks from our
+    // current best to a (possibly different) peer so we start pulling
+    // the in-order range we actually need.
+    bool fMblkSilent     = nTimeLastMblkRecv > 0
+                        && nTimeNow - nTimeLastMblkRecv > MBLK_RECEIVE_TIMEOUT;
+    bool fAcceptStalled  = nTimeLastBlockAccepted > 0
+                        && nTimeNow - nTimeLastBlockAccepted > BLOCK_ACCEPT_STALL_TIMEOUT;
     if (nNodeMode == NT_FULL
         && pto->nChainHeight - nBestHeight > 256
-        && nTimeNow - nTimeLastMblkRecv > MBLK_RECEIVE_TIMEOUT)
+        && (fMblkSilent || fAcceptStalled))
     {
+        // The dedup inside PushGetBlocks would drop this request: a stalled
+        // node asks from the same height every time. Clear it first.
         pto->pindexLastGetBlocksBegin = NULL;
         pto->hashLastGetBlocksEnd = 0;
         pto->PushGetBlocks(pindexBest, uint256(0));
         LogPrintf("Sync stalled at %d, getblocks to %s\n", pindexBest->nHeight, pto->addr.ToString().c_str());
-        nTimeLastMblkRecv = nTimeNow; // reset timeout
+        nTimeLastMblkRecv     = nTimeNow; // reset both watchdogs
+        nTimeLastBlockAccepted = nTimeNow;
     }
 
     return true;

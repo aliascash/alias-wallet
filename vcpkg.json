@@ -1,0 +1,12 @@
+{
+  "name": "alias-wallet",
+  "version-string": "5.1.0",
+  "description": "Build dependencies for the Alias wallet Windows build (vcpkg manifest mode).",
+  "dependencies": [
+    "berkeleydb",
+    "boost",
+    "leveldb",
+    "openssl"
+  ],
+  "builtin-baseline": "6f29f12e82a8293156836ad81cc9bf5af41fe836"
+}

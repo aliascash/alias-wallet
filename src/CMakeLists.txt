@@ -41,6 +41,15 @@ target_link_libraries(aliaswallet_lib
         Boost::thread
         )
 
+# src/ must be on the include path for the subsystem layout (net/, kernel/,
+# wallet/ ...) to resolve its own headers. The Qt block sets
+# CMAKE_INCLUDE_CURRENT_DIR, which covered this for GUI builds only, so a
+# daemon-only build (no -g) failed to compile. Set it here for both.
+target_include_directories(aliaswallet_lib
+        PUBLIC
+        ${CMAKE_CURRENT_LIST_DIR}
+        )
+
 target_include_directories(aliaswallet_lib
         SYSTEM BEFORE PUBLIC
         ${PROJECT_BINARY_DIR}/usr/local/include
@@ -53,111 +62,112 @@ target_include_directories(aliaswallet_lib
 # Common sources
 target_sources(aliaswallet_lib
         PUBLIC
-        ${CMAKE_CURRENT_LIST_DIR}/addrman.h
+        ${CMAKE_CURRENT_LIST_DIR}/net/addrman.h
         ${CMAKE_CURRENT_LIST_DIR}/alert.h
-        ${CMAKE_CURRENT_LIST_DIR}/allocators.h
-        ${CMAKE_CURRENT_LIST_DIR}/anonymize.h
+        ${CMAKE_CURRENT_LIST_DIR}/support/allocators.h
+        ${CMAKE_CURRENT_LIST_DIR}/anon/anonymize.h
         ${CMAKE_CURRENT_LIST_DIR}/base58.h
         ${CMAKE_CURRENT_LIST_DIR}/bignum.h
-        ${CMAKE_CURRENT_LIST_DIR}/bloom.h
-        ${CMAKE_CURRENT_LIST_DIR}/chainparams.h
-        ${CMAKE_CURRENT_LIST_DIR}/chainparamsseeds.h
+        ${CMAKE_CURRENT_LIST_DIR}/net/bloom.h
+        ${CMAKE_CURRENT_LIST_DIR}/kernel/chainparams.h
+        ${CMAKE_CURRENT_LIST_DIR}/kernel/chainparamsseeds.h
         ${CMAKE_CURRENT_LIST_DIR}/checkpoints.h
         ${CMAKE_CURRENT_LIST_DIR}/clientversion.h
-        ${CMAKE_CURRENT_LIST_DIR}/coincontrol.h
-        ${CMAKE_CURRENT_LIST_DIR}/compat.h
-        ${CMAKE_CURRENT_LIST_DIR}/core.h
-        ${CMAKE_CURRENT_LIST_DIR}/crypter.h
-        ${CMAKE_CURRENT_LIST_DIR}/db.h
-        ${CMAKE_CURRENT_LIST_DIR}/eckey.h
-        ${CMAKE_CURRENT_LIST_DIR}/extkey.h
-        ${CMAKE_CURRENT_LIST_DIR}/hash.h
-        ${CMAKE_CURRENT_LIST_DIR}/init.h
-        ${CMAKE_CURRENT_LIST_DIR}/kernel.h
-        ${CMAKE_CURRENT_LIST_DIR}/key.h
-        ${CMAKE_CURRENT_LIST_DIR}/keystore.h
+        ${CMAKE_CURRENT_LIST_DIR}/wallet/coincontrol.h
+        ${CMAKE_CURRENT_LIST_DIR}/compat/compat.h
+        ${CMAKE_CURRENT_LIST_DIR}/primitives/core.h
+        ${CMAKE_CURRENT_LIST_DIR}/wallet/crypter.h
+        ${CMAKE_CURRENT_LIST_DIR}/wallet/db.h
+        ${CMAKE_CURRENT_LIST_DIR}/key/eckey.h
+        ${CMAKE_CURRENT_LIST_DIR}/key/extkey.h
+        ${CMAKE_CURRENT_LIST_DIR}/crypto/hash.h
+        ${CMAKE_CURRENT_LIST_DIR}/init/init.h
+        ${CMAKE_CURRENT_LIST_DIR}/pos/kernel.h
+        ${CMAKE_CURRENT_LIST_DIR}/key/key.h
+        ${CMAKE_CURRENT_LIST_DIR}/key/keystore.h
         ${CMAKE_CURRENT_LIST_DIR}/main.h
-        ${CMAKE_CURRENT_LIST_DIR}/miner.h
-        ${CMAKE_CURRENT_LIST_DIR}/mruset.h
-        ${CMAKE_CURRENT_LIST_DIR}/netbase.h
-        ${CMAKE_CURRENT_LIST_DIR}/net.h
-        ${CMAKE_CURRENT_LIST_DIR}/pbkdf2.h
-        ${CMAKE_CURRENT_LIST_DIR}/protocol.h
+        ${CMAKE_CURRENT_LIST_DIR}/pos/miner.h
+        ${CMAKE_CURRENT_LIST_DIR}/support/mruset.h
+        ${CMAKE_CURRENT_LIST_DIR}/net/netbase.h
+        ${CMAKE_CURRENT_LIST_DIR}/net/net.h
+        ${CMAKE_CURRENT_LIST_DIR}/crypto/pbkdf2.h
+        ${CMAKE_CURRENT_LIST_DIR}/net/protocol.h
         ${CMAKE_CURRENT_LIST_DIR}/resource.h
-        ${CMAKE_CURRENT_LIST_DIR}/ringsig.h
-        ${CMAKE_CURRENT_LIST_DIR}/rpcclient.h
-        ${CMAKE_CURRENT_LIST_DIR}/rpcprotocol.h
-        ${CMAKE_CURRENT_LIST_DIR}/rpcserver.h
-        ${CMAKE_CURRENT_LIST_DIR}/script.h
-        ${CMAKE_CURRENT_LIST_DIR}/scrypt.h
+        ${CMAKE_CURRENT_LIST_DIR}/anon/ringsig.h
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcclient.h
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcprotocol.h
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcserver.h
+        ${CMAKE_CURRENT_LIST_DIR}/script/script.h
+        ${CMAKE_CURRENT_LIST_DIR}/crypto/scrypt.h
         ${CMAKE_CURRENT_LIST_DIR}/serialize.h
-        ${CMAKE_CURRENT_LIST_DIR}/smessage.h
+        ${CMAKE_CURRENT_LIST_DIR}/smsg/smessage.h
         ${CMAKE_CURRENT_LIST_DIR}/state.h
-        ${CMAKE_CURRENT_LIST_DIR}/stealth.h
-        ${CMAKE_CURRENT_LIST_DIR}/strlcpy.h
-        ${CMAKE_CURRENT_LIST_DIR}/sync.h
-        ${CMAKE_CURRENT_LIST_DIR}/threadsafety.h
-        ${CMAKE_CURRENT_LIST_DIR}/tinyformat.h
-        ${CMAKE_CURRENT_LIST_DIR}/txdb.h
-        ${CMAKE_CURRENT_LIST_DIR}/txdb-leveldb.h
-        ${CMAKE_CURRENT_LIST_DIR}/txmempool.h
+        ${CMAKE_CURRENT_LIST_DIR}/anon/stealth.h
+        ${CMAKE_CURRENT_LIST_DIR}/compat/strlcpy.h
+        ${CMAKE_CURRENT_LIST_DIR}/util/sync.h
+        ${CMAKE_CURRENT_LIST_DIR}/util/threadsafety.h
+        ${CMAKE_CURRENT_LIST_DIR}/util/tinyformat.h
+        ${CMAKE_CURRENT_LIST_DIR}/wallet/txdb.h
+        ${CMAKE_CURRENT_LIST_DIR}/wallet/txdb-leveldb.h
+        ${CMAKE_CURRENT_LIST_DIR}/wallet/txmempool.h
         ${CMAKE_CURRENT_LIST_DIR}/types.h
         ${CMAKE_CURRENT_LIST_DIR}/interface.h
         ${CMAKE_CURRENT_LIST_DIR}/uint256.h
-        ${CMAKE_CURRENT_LIST_DIR}/util.h
-        ${CMAKE_CURRENT_LIST_DIR}/version.h
-        ${CMAKE_CURRENT_LIST_DIR}/walletdb.h
-        ${CMAKE_CURRENT_LIST_DIR}/wallet.h
+        ${CMAKE_CURRENT_LIST_DIR}/util/util.h
+        ${CMAKE_CURRENT_LIST_DIR}/util/version.h
+        ${CMAKE_CURRENT_LIST_DIR}/wallet/walletdb.h
+        ${CMAKE_CURRENT_LIST_DIR}/wallet/wallet.h
         ${CMAKE_CURRENT_LIST_DIR}/shutdown.h
 
         PRIVATE
-        ${CMAKE_CURRENT_LIST_DIR}/addrman.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/net/addrman.cpp
         ${CMAKE_CURRENT_LIST_DIR}/alert.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/anonymize.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/bloom.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/chainparams.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/anon/anonymize.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/net/bloom.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/kernel/chainparams.cpp
         ${CMAKE_CURRENT_LIST_DIR}/checkpoints.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/core.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/crypter.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/db.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/eckey.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/extkey.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/hash.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/init.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/kernel.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/key.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/keystore.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/primitives/core.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/wallet/crypter.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/wallet/db.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/key/eckey.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/key/extkey.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/crypto/hash.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/init/init.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/pos/kernel.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/key/key.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/key/keystore.cpp
         ${CMAKE_CURRENT_LIST_DIR}/main.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/miner.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/netbase.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/net.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/pos/miner.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/net/netbase.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/net/net.cpp
         ${CMAKE_CURRENT_LIST_DIR}/noui.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/pbkdf2.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/protocol.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/ringsig.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/rpcblockchain.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/rpcclient.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/rpcdump.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/rpcextkey.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/rpcmining.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/rpcmnemonic.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/rpcnet.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/rpcprotocol.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/rpcrawtransaction.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/rpcserver.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/rpcwallet.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/script.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/scrypt.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/smessage.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/crypto/pbkdf2.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/net/protocol.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/anon/ringsig.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcblockchain.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcclient.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcdump.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcextkey.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcmining.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcmnemonic.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcnet.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcprotocol.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcrawtransaction.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcserver.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcwallet.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcwalletui.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/script/script.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/crypto/scrypt.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/smsg/smessage.cpp
         ${CMAKE_CURRENT_LIST_DIR}/state.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/stealth.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/sync.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/txdb-leveldb.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/txmempool.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/util.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/version.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/wallet.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/walletdb.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/anon/stealth.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/util/sync.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/wallet/txdb-leveldb.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/wallet/txmempool.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/util/util.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/util/version.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/wallet/wallet.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/wallet/walletdb.cpp
         ${CMAKE_CURRENT_LIST_DIR}/shutdown.cpp
         )
 
@@ -176,9 +186,40 @@ endif ()
 
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    message(STATUS "No daemon build on Mac")
+    # Headless daemon (aliaswalletd) - required by the Electron desktop app.
+    # No -static here: macOS ships no static libSystem, so only the third-party
+    # dependencies are linked statically (CMake picks the .a files Homebrew
+    # installs alongside the dylibs) and the system libraries stay dynamic.
+    add_executable(Aliaswalletd ${CMAKE_CURRENT_LIST_DIR}/spectrecoind.cpp)
+    target_link_libraries(Aliaswalletd
+            OpenSSL::SSL
+            OpenSSL::Crypto
+            Oracle::BerkeleyDB
+            leveldb::leveldb
+            aliaswallet_lib
+            )
+    set_target_properties(Aliaswalletd PROPERTIES
+            OUTPUT_NAME aliaswalletd
+            )
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
-    message(STATUS "No daemon build on Windows")
+    # Headless daemon (aliaswalletd.exe) — required by the Electron desktop app.
+    # aliaswallet_lib already compiles on Windows (the GUI links it) and
+    # spectrecoind.cpp guards its POSIX bits behind WIN32 / win/unistd.h.
+    # No -static on MSVC; pull the Windows socket libs the core uses directly.
+    add_executable(Aliaswalletd ${CMAKE_CURRENT_LIST_DIR}/spectrecoind.cpp)
+    target_link_libraries(Aliaswalletd
+            OpenSSL::SSL
+            OpenSSL::Crypto
+            Oracle::BerkeleyDB
+            leveldb::leveldb
+            aliaswallet_lib
+            Shlwapi
+            ws2_32
+            mswsock
+            )
+    set_target_properties(Aliaswalletd PROPERTIES
+            OUTPUT_NAME aliaswalletd
+            )
 else()
     # The daemon
     add_executable(Aliaswalletd ${CMAKE_CURRENT_LIST_DIR}/spectrecoind.cpp)
@@ -195,6 +236,52 @@ else()
     set_target_properties(Aliaswalletd PROPERTIES
             OUTPUT_NAME aliaswalletd
             )
+endif()
+
+# The daemon launches Tor from a Tor/ folder next to its own binary
+# (CreateProcessA("Tor/tor.exe") on Windows, ./tor.real on macOS). The GUI builds
+# stage that folder into the app bundle or the delivery directory; a daemon-only
+# build has neither, so stage it next to the daemon itself. Linux is included:
+# run_tor() prefers this bundled copy over a system tor from PATH.
+if (NOT ENABLE_GUI AND (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR CMAKE_SYSTEM_NAME STREQUAL "Windows"
+        OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    add_custom_command(TARGET Aliaswalletd POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                    ${TOR_STAGE_DIR} $<TARGET_FILE_DIR:Aliaswalletd>
+            COMMENT "Stage Tor next to the daemon"
+            )
+endif()
+
+# Without the GUI there is no windeployqt to collect the runtime DLLs the daemon
+# needs (Boost, OpenSSL, BerkeleyDB), so copy them next to it.
+if (NOT ENABLE_GUI AND CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    if (CMAKE_VERSION VERSION_GREATER_EQUAL 3.21)
+        add_custom_command(TARGET Aliaswalletd POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy -t $<TARGET_FILE_DIR:Aliaswalletd>
+                        $<TARGET_RUNTIME_DLLS:Aliaswalletd>
+                COMMAND_EXPAND_LISTS
+                COMMENT "Stage the daemon's runtime DLLs"
+                )
+    else()
+        message(FATAL_ERROR "A daemon-only Windows build needs CMake 3.21 or newer to collect runtime DLLs")
+    endif()
+
+    # TARGET_RUNTIME_DLLS skips anything in a system directory, so the MSVC
+    # runtime (msvcp140.dll, vcruntime140*.dll) is not among them. Without it the
+    # daemon fails to start on a machine that has no VC++ redistributable.
+    # _SKIP keeps the install() rules out; the variable is still filled in.
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+    include(InstallRequiredSystemLibraries)
+    if (CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+        add_custom_command(TARGET Aliaswalletd POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} $<TARGET_FILE_DIR:Aliaswalletd>
+                COMMAND_EXPAND_LISTS
+                COMMENT "Stage the MSVC runtime next to the daemon"
+                )
+    else()
+        message(FATAL_ERROR "MSVC runtime DLLs not found; the daemon would not start without them")
+    endif()
 endif()
 
 if (ENABLE_GUI)
@@ -283,12 +370,12 @@ if (ENABLE_GUI)
             ${CMAKE_CURRENT_LIST_DIR}/qt/walletmodel.cpp
             ${CMAKE_CURRENT_LIST_DIR}/qt/websocketclientwrapper.cpp
             ${CMAKE_CURRENT_LIST_DIR}/qt/websockettransport.cpp
-            ${CMAKE_CURRENT_LIST_DIR}/init.cpp
-            ${CMAKE_CURRENT_LIST_DIR}/util.cpp
+            ${CMAKE_CURRENT_LIST_DIR}/init/init.cpp
+            ${CMAKE_CURRENT_LIST_DIR}/util/util.cpp
             ${CMAKE_CURRENT_LIST_DIR}/main.cpp
-            ${CMAKE_CURRENT_LIST_DIR}/net.cpp
-            ${CMAKE_CURRENT_LIST_DIR}/rpcserver.cpp
-            ${CMAKE_CURRENT_LIST_DIR}/wallet.cpp
+            ${CMAKE_CURRENT_LIST_DIR}/net/net.cpp
+            ${CMAKE_CURRENT_LIST_DIR}/rpc/rpcserver.cpp
+            ${CMAKE_CURRENT_LIST_DIR}/wallet/wallet.cpp
 
             ${CMAKE_CURRENT_LIST_DIR}/qt/locale/alias_en.ts
             )
@@ -611,25 +698,25 @@ if (ENABLE_GUI)
                 MACOSX_BUNDLE_BUNDLE_VERSION ${VERSION_STRING}
                 MACOSX_BUNDLE_COPYRIGHT " © 2020 The Alias developers"
                 MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_LIST_DIR}/osx/MacOSXBundleInfo.plist.in
-                OUTPUT_NAME Alias
+                OUTPUT_NAME ALIAS
                 )
             target_link_libraries(Aliaswallet "-framework AppKit")
             add_custom_command(TARGET Aliaswallet POST_BUILD
 #                    COMMAND cd ${CMAKE_BINARY_DIR} && "${MACDEPLOYQT_EXECUTABLE}"
-#                    Alias.app
+#                    ALIAS.app
 #                    -qmldir=${CMAKE_SOURCE_DIR}/src/qt/res
 #                    -always-overwrite
 #                    -verbose=1
 #                    ${DEPLOY_QT_BINARY_TYPE_OPTION}
-                    COMMAND rm -rf ${CMAKE_BINARY_DIR}/Alias.app/Contents/MacOS/Tor
-                    COMMAND unzip ${TOR_ARCHIVE} -d ${CMAKE_BINARY_DIR}/Alias.app/
-                    COMMAND chmod +x ${CMAKE_BINARY_DIR}/Alias.app/Contents/MacOS/Tor/tor.real
-                    COMMAND chmod +x ${CMAKE_BINARY_DIR}/Alias.app/Contents/MacOS/Tor/libevent*
-                    COMMAND chmod +x ${CMAKE_BINARY_DIR}/Alias.app/Contents/MacOS/Tor/PluggableTransports/*
-                    COMMAND mkdir -p ${CMAKE_BINARY_DIR}/Alias.app/Contents/Resources
-                    COMMAND cp ${CMAKE_SOURCE_DIR}/src/qt/res/icons/alias-app.icns ${CMAKE_BINARY_DIR}/Alias.app/Contents/Resources/
+                    COMMAND rm -rf ${CMAKE_BINARY_DIR}/ALIAS.app/Contents/MacOS/Tor
+                    COMMAND ${CMAKE_COMMAND} -E copy_directory ${TOR_STAGE_DIR} ${CMAKE_BINARY_DIR}/ALIAS.app/Contents/MacOS/
+                    COMMAND chmod +x ${CMAKE_BINARY_DIR}/ALIAS.app/Contents/MacOS/Tor/tor.real
+                    COMMAND chmod +x ${CMAKE_BINARY_DIR}/ALIAS.app/Contents/MacOS/Tor/libevent*
+                    COMMAND chmod +x ${CMAKE_BINARY_DIR}/ALIAS.app/Contents/MacOS/Tor/PluggableTransports/*
+                    COMMAND mkdir -p ${CMAKE_BINARY_DIR}/ALIAS.app/Contents/Resources
+                    COMMAND cp ${CMAKE_SOURCE_DIR}/src/qt/res/icons/alias-app.icns ${CMAKE_BINARY_DIR}/ALIAS.app/Contents/Resources/
 #                    COMMAND cd ${CMAKE_BINARY_DIR} && "${MACDEPLOYQT_EXECUTABLE}"
-#                    Alias.app
+#                    ALIAS.app
 #                    -dmg
 #                    -always-overwrite
 #                    -verbose=1
@@ -643,11 +730,11 @@ if (ENABLE_GUI)
                 ${CMAKE_CURRENT_LIST_DIR}/qt/winshutdownmonitor.cpp
                 )
             set_target_properties(Aliaswallet PROPERTIES
-                    OUTPUT_NAME Alias
+                    OUTPUT_NAME ALIAS
                     )
             target_link_libraries(Aliaswallet "Shlwapi")
             add_custom_command(TARGET Aliaswallet POST_BUILD
-                    COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_BINARY_DIR}/delivery/Alias
+                    COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_BINARY_DIR}/delivery/ALIAS
                     COMMAND "${CMAKE_COMMAND}" -E
                     env PATH="${_qt_bin_dir}" "${WINDEPLOYQT_EXECUTABLE}"
                     --force
@@ -660,8 +747,8 @@ if (ENABLE_GUI)
                     --webengine
                     "$<TARGET_FILE:Aliaswallet>"
                     COMMAND unzip -o ${VCRUNTIME_ARCHIVE} -d ${CMAKE_BINARY_DIR}/delivery/${WINDEPLOYQT_TARGET_FOLDER}/
-                    COMMAND unzip -o ${TOR_ARCHIVE} -d ${CMAKE_BINARY_DIR}/delivery/${WINDEPLOYQT_TARGET_FOLDER}/
-                    COMMAND ${CMAKE_COMMAND} -E rename ${CMAKE_BINARY_DIR}/delivery/${WINDEPLOYQT_TARGET_FOLDER} ${CMAKE_BINARY_DIR}/delivery/Alias
+                    COMMAND ${CMAKE_COMMAND} -E copy_directory ${TOR_STAGE_DIR} ${CMAKE_BINARY_DIR}/delivery/${WINDEPLOYQT_TARGET_FOLDER}/
+                    COMMAND ${CMAKE_COMMAND} -E rename ${CMAKE_BINARY_DIR}/delivery/${WINDEPLOYQT_TARGET_FOLDER} ${CMAKE_BINARY_DIR}/delivery/ALIAS
                     COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/delivery/${WINDEPLOYQT_TARGET_FOLDER}
                     COMMENT "Running windeployqt..."
                     )

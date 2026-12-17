@@ -25,13 +25,14 @@ MAINTAINER HLXEasy <hlxeasy@gmail.com>
 
 ARG GITHUB_CI_TOKEN=1234567
 ARG ALIAS_RELEASE=latest
+ARG ALIAS_USER=aliascash
 ARG ALIAS_REPOSITORY=alias-wallet
 ARG GIT_COMMIT=unknown
 ARG REPLACE_EXISTING_ARCHIVE=''
 #ENV GITHUB_CI_TOKEN=${GITHUB_CI_TOKEN}
-ENV ARCHIVE=Alias-${ALIAS_RELEASE}-${GIT_COMMIT}-OpenSUSE-Tumbleweed.tgz
-ENV ARCHIVE_CHKSUM=Alias-${ALIAS_RELEASE}-${GIT_COMMIT}-OpenSUSE-Tumbleweed.sha256
-ENV CHKSUM_FILE=Checksum-Alias-OpenSUSE-Tumbleweed.txt
+ENV ARCHIVE=ALIAS-${ALIAS_RELEASE}-${GIT_COMMIT}-OpenSUSE-Tumbleweed.tgz
+ENV ARCHIVE_CHKSUM=ALIAS-${ALIAS_RELEASE}-${GIT_COMMIT}-OpenSUSE-Tumbleweed.sha256
+ENV CHKSUM_FILE=Checksum-ALIAS-OpenSUSE-Tumbleweed.txt
 
 RUN mkdir -p /filesToUpload/usr/local/bin
 
@@ -42,7 +43,7 @@ COPY --from=build /alias-wallet/scripts/createChecksums.sh /tmp/
 RUN cd /filesToUpload \
  && tar czf ${ARCHIVE} . \
  && github-release upload \
-        --user aliascash \
+        --user ${ALIAS_USER} \
         --security-token "${GITHUB_CI_TOKEN}" \
         --repo "${ALIAS_REPOSITORY}" \
         --tag "${ALIAS_RELEASE}" \
@@ -52,7 +53,7 @@ RUN cd /filesToUpload \
  && sha256sum /filesToUpload/${ARCHIVE} | awk '{ print $1 }' > /filesToUpload/${ARCHIVE_CHKSUM} \
  && cat /filesToUpload/${ARCHIVE_CHKSUM} \
  && github-release upload \
-        --user aliascash \
+        --user ${ALIAS_USER} \
         --security-token "${GITHUB_CI_TOKEN}" \
         --repo "${ALIAS_REPOSITORY}" \
         --tag "${ALIAS_RELEASE}" \

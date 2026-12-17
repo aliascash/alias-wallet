@@ -10,6 +10,13 @@
 ::
 :: ===========================================================================
 
+:: Pass "daemon" as the first argument to build only aliaswalletd.exe without
+:: the Qt GUI. The 5.1.0 desktop app ships the daemon plus Electron, so the
+:: Qt wallet is not built for it.
+SET DAEMON_ONLY=0
+IF /I "%~1" == "daemon" SET DAEMON_ONLY=1
+
+IF "%DAEMON_ONLY%" == "1" GOTO YESQT
 IF "%QTDIR%" == "" GOTO NOQT
 :YESQT
 
@@ -26,6 +33,9 @@ set SRC_DIR=%cd%
 set BUILD_DIR=%cd%\build
 
 :: "C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvars64.bat"
+IF NOT EXIST "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" (
+    FOR /F "usebackq tokens=*" %%i IN (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) DO SET VSDIR=%%i
+)
 call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat"
 cd
 cd %SRC_DIR%
@@ -37,11 +47,16 @@ rmdir /S /Q "%BUILD_DIR%\delivery"
 mkdir "%BUILD_DIR%"
 cd %BUILD_DIR%
 
-"%CMAKEDIR%\cmake.exe" -D CMAKE_TOOLCHAIN_FILE=%VCPKGDIR%\scripts\buildsystems\vcpkg.cmake -D CMAKE_FIND_ROOT_PATH_MODE_LIBRARY=NEVER -D CMAKE_FIND_ROOT_PATH_MODE_INCLUDE=NEVER -D ENABLE_GUI=ON -D QT_CMAKE_MODULE_PATH=%QTDIR%\lib\cmake -D CMAKE_BUILD_TYPE=Release .. || goto :ERROR
+IF "%DAEMON_ONLY%" == "1" (
+    "%CMAKEDIR%\cmake.exe" -D CMAKE_TOOLCHAIN_FILE=%VCPKGDIR%\scripts\buildsystems\vcpkg.cmake -D CMAKE_FIND_ROOT_PATH_MODE_LIBRARY=NEVER -D CMAKE_FIND_ROOT_PATH_MODE_INCLUDE=NEVER -D ENABLE_GUI=OFF -D CMAKE_BUILD_TYPE=Release .. || goto :ERROR
+    "%CMAKEDIR%\cmake.exe" --build . --target Aliaswalletd --config Release || goto :ERROR
+) ELSE (
+    "%CMAKEDIR%\cmake.exe" -D CMAKE_TOOLCHAIN_FILE=%VCPKGDIR%\scripts\buildsystems\vcpkg.cmake -D CMAKE_FIND_ROOT_PATH_MODE_LIBRARY=NEVER -D CMAKE_FIND_ROOT_PATH_MODE_INCLUDE=NEVER -D ENABLE_GUI=ON -D QT_CMAKE_MODULE_PATH=%QTDIR%\lib\cmake -D CMAKE_BUILD_TYPE=Release .. || goto :ERROR
+    "%CMAKEDIR%\cmake.exe" --build . --target Aliaswalletd --config Release || goto :ERROR
+    "%CMAKEDIR%\cmake.exe" --build . --target Aliaswallet --config Release || goto :ERROR
+)
 
-"%CMAKEDIR%\cmake.exe" --build . --target Aliaswallet --config Release || goto :ERROR
-
-::ren "%OUT_DIR%" Alias
+::ren "%OUT_DIR%" ALIAS
 ::echo "The prepared package is in: %BUILD_DIR%\delivery"
 
 echo "Everything is OK"

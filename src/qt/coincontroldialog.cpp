@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 // SPDX-FileCopyrightText: © 2009 Bitcoin Developers
@@ -9,12 +10,12 @@
 
 #include "spectrebridge.h"
 
-#include "init.h"
+#include "init/init.h"
 #include "bitcoinunits.h"
 #include "walletmodel.h"
 #include "addresstablemodel.h"
 #include "optionsmodel.h"
-#include "coincontrol.h"
+#include "wallet/coincontrol.h"
 
 #include <QApplication>
 #include <QCheckBox>

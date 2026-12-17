@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 // SPDX-FileCopyrightText: © 2014 ShadowCoin Developers
@@ -9,7 +10,7 @@
 
 #include <string>
 #include <limits>
-#include "sync.h"
+#include "util/sync.h"
 
 enum eNodeType
 {
@@ -33,7 +34,15 @@ enum eBlockFlags
     BLOCK_PROOF_OF_STAKE = (1 << 0), // is proof-of-stake block
     BLOCK_STAKE_ENTROPY  = (1 << 1), // entropy bit for stake modifier
     BLOCK_STAKE_MODIFIER = (1 << 2), // regenerated stake modifier
+    // Operator-set or auto-detected: the node will never accept a block built
+    // on a parent carrying this flag and will not re-extend its main chain
+    // through a tip carrying this flag. Persisted in nFlags via
+    // CDiskBlockIndex so the marker survives restarts and peers re-serving
+    // the same chain. Set/cleared via invalidateblock / reconsiderblock RPCs
+    // or auto-set by the deep-divergence detector in SendMessages.
+    BLOCK_FAILED_VALID   = (1 << 3),
 };
+
 
 
 /*  nServices flags
@@ -57,6 +66,12 @@ static const int64_t CENT = 1000000;
 static const int64_t COIN_YEAR_REWARD = 5 * CENT; // 5% per year
 
 static const int64_t MBLK_RECEIVE_TIMEOUT = 60; // seconds
+// IBD stall watchdog: if no block has been ACCEPTED for this many
+// seconds while the chain is still well behind peers, force a fresh
+// getblocks. Without this, the daemon can sit in a "orphans keep
+// arriving so MBLK_RECEIVE_TIMEOUT never fires, but nothing connects"
+// loop indefinitely.
+static const int64_t BLOCK_ACCEPT_STALL_TIMEOUT = 60; // seconds
 
 static const int UNSPENT_ANON_BALANCE_MIN = 100;
 static const int UNSPENT_ANON_BALANCE_MAX = 200;
@@ -131,6 +146,10 @@ extern int64_t nMaxAnonStakeOutput;
 
 extern uint32_t nExtKeyLookAhead;
 extern int64_t nTimeLastMblkRecv;
+// Updated in SetBestChain() when the chain genuinely advances. Distinct
+// from nTimeLastMblkRecv so the IBD stall watchdog can detect the
+// "orphans arriving but nothing connecting" case.
+extern int64_t nTimeLastBlockAccepted;
 
 
 #endif /* COIN_STATE_H */

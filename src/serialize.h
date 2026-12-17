@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 // SPDX-FileCopyrightText: © 2009 Bitcoin Developers
@@ -24,8 +25,8 @@
 #include <boost/tuple/tuple.hpp>
 #endif
 
-#include "allocators.h"
-#include "version.h"
+#include "support/allocators.h"
+#include "util/version.h"
 #include "types.h"
 
 class CAutoFile;

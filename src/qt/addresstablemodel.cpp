@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 // SPDX-FileCopyrightText: © 2009 Bitcoin Developers
@@ -8,10 +9,10 @@
 #include "guiutil.h"
 #include "walletmodel.h"
 
-#include "wallet.h"
+#include "wallet/wallet.h"
 #include "base58.h"
-#include "stealth.h"
-#include "extkey.h"
+#include "anon/stealth.h"
+#include "key/extkey.h"
 
 #include <QFont>
 #include <QColor>

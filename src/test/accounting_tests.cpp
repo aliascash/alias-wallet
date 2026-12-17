@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 //
@@ -9,9 +10,9 @@
 
 #include <inttypes.h>
 
-#include "init.h"
-#include "wallet.h"
-#include "walletdb.h"
+#include "init/init.h"
+#include "wallet/wallet.h"
+#include "wallet/walletdb.h"
 
 BOOST_AUTO_TEST_SUITE(accounting_tests)
 

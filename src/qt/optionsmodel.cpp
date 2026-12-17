@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 // SPDX-FileCopyrightText: © 2011 Bitcoin Developers
@@ -8,10 +9,10 @@
 #include "bitcoinunits.h"
 #include <QSettings>
 
-#include "init.h"
-#include "walletdb.h"
+#include "init/init.h"
+#include "wallet/walletdb.h"
 #include "guiutil.h"
-#include "ringsig.h"
+#include "anon/ringsig.h"
 
 OptionsModel::OptionsModel(QObject *parent) :
     QAbstractListModel(parent)

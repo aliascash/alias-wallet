@@ -58,7 +58,6 @@ LIBXZ_ARCHIVE_LOCATION=${ARCHIVES_ROOT_DIR}/XZLib
 # Location of archive will be resolved like this:
 # ${TOR_ARCHIVE_LOCATION}/tor-${TOR_BUILD_VERSION}.tar.gz
 TOR_ARCHIVE_LOCATION=${ARCHIVES_ROOT_DIR}/Tor
-TOR_RESOURCE_ARCHIVE=Tor.libraries.MacOS.zip
 
 BUILD_DIR=cmake-build-cmdline-mac
 
@@ -112,6 +111,9 @@ checkHomebrew() {
     if homebrewVersion=$(brew --version 2>/dev/null) ; then
         # Show only the first line of the version output
         info " -> Found ${homebrewVersion/$'\n'*/}"
+        # /usr/local on Intel, /opt/homebrew on Apple Silicon
+        BREW_PREFIX=$(brew --prefix)
+        info " -> Homebrew prefix: ${BREW_PREFIX}"
     else
         error " -> Homebrew not found!"
         error "    You need to install homebrew and after that BerkeleyDB v4, Boost and OpenSSL:"
@@ -150,14 +152,14 @@ checkOpenSSL() {
 checkBerkeleyDB() {
     info ""
     info "BerkeleyDB:"
-    info " -> Searching required BerkeleyDB 4.8 at /usr/local/opt/berkeley-db@4"
+    info " -> Searching required BerkeleyDB 4.8 at ${BREW_PREFIX}/opt/berkeley-db@4"
     # BerkeleyDB 4.8 (needed for wallet.dat) may come from Homebrew's keg-only
-    # berkeley-db@4 or a source build; both live under /usr/local/opt/berkeley-db@4.
-    if [[ -f /usr/local/opt/berkeley-db@4/lib/libdb_cxx-4.8.a ]] || [[ -f /usr/local/opt/berkeley-db@4/lib/libdb_cxx.a ]] ; then
-        info " -> Found BerkeleyDB 4.8 at /usr/local/opt/berkeley-db@4"
+    # berkeley-db@4 or a source build; both live under ${BREW_PREFIX}/opt/berkeley-db@4.
+    if [[ -f ${BREW_PREFIX}/opt/berkeley-db@4/lib/libdb_cxx-4.8.a ]] || [[ -f ${BREW_PREFIX}/opt/berkeley-db@4/lib/libdb_cxx.a ]] ; then
+        info " -> Found BerkeleyDB 4.8 at ${BREW_PREFIX}/opt/berkeley-db@4"
     else
         error " -> Required BerkeleyDB dependency not found!"
-        error "    You need to install BerkeleyDB v4.8 into /usr/local/opt/berkeley-db@4"
+        error "    You need to install BerkeleyDB v4.8 into ${BREW_PREFIX}/opt/berkeley-db@4"
         error ""
         die 41 "Stopping build because of missing BerkeleyDB"
     fi
@@ -185,8 +187,8 @@ checkBoost() {
         error ""
         die 42 "Stopping build because of missing Boost"
     fi
-    BOOST_INCLUDEDIR=/usr/local/Cellar/boost/${BOOST_VERSION_MAC}/include
-    BOOST_LIBRARYDIR=/usr/local/Cellar/boost/${BOOST_VERSION_MAC}/lib
+    BOOST_INCLUDEDIR=${BREW_PREFIX}/Cellar/boost/${BOOST_VERSION_MAC}/include
+    BOOST_LIBRARYDIR=${BREW_PREFIX}/Cellar/boost/${BOOST_VERSION_MAC}/lib
 }
 # ===== End of boost functions ===============================================
 
@@ -243,6 +245,9 @@ checkEventLibArchive() {
 
 checkEventLibClone() {
     local currentDir=$(pwd)
+    # external/ is not tracked on this branch, so a fresh checkout does not have
+    # it; without this the cd fails and the clone lands in the wrong directory.
+    mkdir -p ${ownLocation}/../external
     cd ${ownLocation}/../external
     if [[ -d libevent ]]; then
         info " -> Updating libevent clone"
@@ -315,6 +320,9 @@ checkEventLib() {
 # ===== Start of leveldb functions ===========================================
 checkLevelDBClone() {
     local currentDir=$(pwd)
+    # external/ is not tracked on this branch, so a fresh checkout does not have
+    # it; without this the cd fails and the clone lands in the wrong directory.
+    mkdir -p ${ownLocation}/../external
     cd ${ownLocation}/../external
     if [[ -d leveldb ]]; then
         info " -> Updating LevelDB clone"
@@ -416,6 +424,7 @@ checkZStdLibArchive() {
         wget ${LIBZ_ARCHIVE_URL}
         cd - >/dev/null
     fi
+    mkdir -p ${ownLocation}/../external
     cd ${ownLocation}/../external
     if [[ -d libzstd ]]; then
         info " -> Directory external/libzstd already existing. Remove it to extract it again"
@@ -622,22 +631,6 @@ checkTor() {
     fi
 }
 
-checkTorMacArchive() {
-    info ""
-    info "Tor:"
-    if [[ -e "${TOR_ARCHIVE_LOCATION}/${TOR_RESOURCE_ARCHIVE}" ]]; then
-        info " -> Using Tor archive ${TOR_ARCHIVE_LOCATION}/${TOR_RESOURCE_ARCHIVE}"
-    else
-        TOR_ARCHIVE_URL=https://github.com/aliascash/resources/raw/main/resources/${TOR_RESOURCE_ARCHIVE}
-        info " -> Downloading Tor archive ${TOR_RESOURCE_ARCHIVE}"
-        if [[ ! -e ${TOR_ARCHIVE_LOCATION} ]]; then
-            mkdir -p ${TOR_ARCHIVE_LOCATION}
-        fi
-        cd ${TOR_ARCHIVE_LOCATION}
-        wget ${TOR_ARCHIVE_URL}
-        cd - >/dev/null
-    fi
-}
 # ===== End of tor functions =================================================
 
 # ============================================================================
@@ -749,8 +742,6 @@ if ${WITH_TOR}; then
     checkZStdLib
     checkEventLib
     checkTor
-else
-    checkTorMacArchive
 fi
 if ${ENABLE_GUI}; then
     checkQt
@@ -798,15 +789,13 @@ cmake \
     -DBOOST_INCLUDEDIR=${BOOST_INCLUDEDIR} \
     -DBOOST_LIBRARYDIR=${BOOST_LIBRARYDIR} \
     \
-    -DBerkeleyDB_ROOT_DIR=/usr/local/opt/berkeley-db@4 \
-    -DBERKELEYDB_INCLUDE_DIR=/usr/local/opt/berkeley-db@4/include \
+    -DBerkeleyDB_ROOT_DIR=${BREW_PREFIX}/opt/berkeley-db@4 \
+    -DBERKELEYDB_INCLUDE_DIR=${BREW_PREFIX}/opt/berkeley-db@4/include \
     \
     -Dleveldb_DIR=${DEPENDENCIES_BUILD_DIR}/${BUILD_DIR}/local/lib/cmake/leveldb \
     -DLEVELDB_INCLUDE_DIR=${DEPENDENCIES_BUILD_DIR}/${BUILD_DIR}/local/include \
     \
-    -DOPENSSL_ROOT_DIR=/usr/local/Cellar/${OPENSSL_FOLDERNAME}/${OPENSSL_VERSION_MAC}/lib;/usr/local/Cellar/${OPENSSL_FOLDERNAME}/${OPENSSL_VERSION_MAC}/include \
-    \
-    -DTOR_ARCHIVE=${TOR_ARCHIVE_LOCATION}/${TOR_RESOURCE_ARCHIVE}
+    -DOPENSSL_ROOT_DIR=${BREW_PREFIX}/Cellar/${OPENSSL_FOLDERNAME}/${OPENSSL_VERSION_MAC}/lib;${BREW_PREFIX}/Cellar/${OPENSSL_FOLDERNAME}/${OPENSSL_VERSION_MAC}/include
 EOM
 
 # Insert additional parameters
@@ -864,102 +853,106 @@ retry() {
     return 1
 }
 
-if [[ -e ${MAC_QT_DIR}/bin/macdeployqt ]] ; then
+# Packaging the Qt app into a dmg only applies to a GUI build. A daemon-only
+# build (no -g) produces just aliaswalletd and stops here.
+if ${ENABLE_GUI}; then
+    if [[ -e ${MAC_QT_DIR}/bin/macdeployqt ]] ; then
+        info ""
+        info "Creating dmg:"
+        cd "${ALIAS_BUILD_DIR}" || die 1 "Unable to cd into ${ALIAS_BUILD_DIR}"
+        ${MAC_QT_DIR}/bin/macdeployqt \
+            ALIAS.app \
+            -qmldir="${ownLocation}"/../src/qt/res \
+            -always-overwrite \
+            -verbose=1 \
+            "${DEPLOY_QT_BINARY_TYPE_OPTION}"
+        retry ${MAC_QT_DIR}/bin/macdeployqt \
+            ALIAS.app \
+            -dmg \
+            -always-overwrite \
+            -verbose=1 \
+            || die 24 "macdeployqt -dmg failed"
+        [[ -f ALIAS.dmg ]] || die 25 "macdeployqt reported success but ALIAS.dmg is missing"
+        info " -> ALIAS.dmg created"
+    else
+        die 23 "${MAC_QT_DIR}/bin/macdeployqt not found, unable to create dmg!"
+    fi
+
     info ""
-    info "Creating dmg:"
-    cd "${ALIAS_BUILD_DIR}" || die 1 "Unable to cd into ${ALIAS_BUILD_DIR}"
-    ${MAC_QT_DIR}/bin/macdeployqt \
-        Alias.app \
-        -qmldir="${ownLocation}"/../src/qt/res \
-        -always-overwrite \
-        -verbose=1 \
-        "${DEPLOY_QT_BINARY_TYPE_OPTION}"
-    retry ${MAC_QT_DIR}/bin/macdeployqt \
-        Alias.app \
-        -dmg \
-        -always-overwrite \
-        -verbose=1 \
-        || die 24 "macdeployqt -dmg failed"
-    [[ -f Alias.dmg ]] || die 25 "macdeployqt reported success but Alias.dmg is missing"
-    info " -> Alias.dmg created"
-else
-    die 23 "${MAC_QT_DIR}/bin/macdeployqt not found, unable to create dmg!"
+    info "Performing post build steps:"
+    info "============================"
+
+    cd "${ALIAS_BUILD_DIR}" || die 1 "Unable to cd into Alias build directory '${ALIAS_BUILD_DIR}'"
+    cp ALIAS.dmg ALIAS.dmg.bak
+
+    info "Change permision of .dmg file"
+    retry hdiutil convert "ALIAS.dmg" -format UDRW -o "ALIAS_Rw.dmg" || die 26 "hdiutil convert to UDRW failed"
+    info " -> Done"
+
+    info "Mount it and save the device"
+    PATH_AT_VOLUME=/Volumes/ALIAS
+    DEVICE=''
+    for attempt in 1 2 3 4 5; do
+        DEVICE=$(hdiutil attach -readwrite -noverify "ALIAS_Rw.dmg" | grep ${PATH_AT_VOLUME} | awk '{print $1}')
+        [[ -n "${DEVICE}" ]] && break
+        info " -> attach attempt ${attempt} of 5 failed"
+        sleep 5
+    done
+    [[ -n "${DEVICE}" ]] || die 27 "hdiutil attach failed, no device for ${PATH_AT_VOLUME}"
+    info " -> Done (${DEVICE})"
+
+    sleep 2
+
+    info "Create symbolic link to application folder"
+    pushd "$PATH_AT_VOLUME"
+    ln -s /Applications
+    popd
+    info " -> Done"
+
+    info "Copy background image in to package"
+    mkdir "$PATH_AT_VOLUME"/.background
+    cp "${ownLocation}"/../src/osx/app-slide-arrow.png "$PATH_AT_VOLUME"/.background/
+    info " -> Done"
+
+    info "Resize window, set background, change icon size, place icons in the right position, etc."
+    echo '
+        tell application "Finder"
+        tell disk "ALIAS"   ## check Path inside cd /Volume/
+            open
+                set current view of container window to icon view
+                set toolbar visible of container window to false
+                set statusbar visible of container window to false
+                set the bounds of container window to {400, 100, 1200, 520}
+                set viewOptions to the icon view options of container window
+                set arrangement of viewOptions to not arranged
+                set icon size of viewOptions to 200
+                set text size of viewOptions to 16
+                set background picture of viewOptions to file ".background:app-slide-arrow.png"
+                set position of item "ALIAS.app" of container window to {180, 200}
+                set position of item "Applications" of container window to {620, 200}
+            close
+            open
+            update without registering applications
+            delay 2
+        end tell
+        end tell
+    ' | osascript
+    info " -> Done"
+
+    sync
+
+    info "Unmount"
+    retry hdiutil detach "${DEVICE}" || die 28 "hdiutil detach failed"
+    info " -> Done"
+
+    info "Cleanup and convert"
+    rm -f "ALIAS.dmg"
+    retry hdiutil convert "ALIAS_Rw.dmg" -format UDZO -o "ALIAS.dmg" || die 29 "hdiutil convert to UDZO failed"
+    [[ -f ALIAS.dmg ]] || die 30 "final ALIAS.dmg is missing"
+    rm -f "ALIAS_Rw.dmg"
+    info " -> Done"
+
+    info " -> Finished: ${ALIAS_BUILD_DIR}/ALIAS.dmg"
 fi
-
-info ""
-info "Performing post build steps:"
-info "============================"
-
-cd "${ALIAS_BUILD_DIR}" || die 1 "Unable to cd into Alias build directory '${ALIAS_BUILD_DIR}'"
-cp Alias.dmg Alias.dmg.bak
-
-info "Change permision of .dmg file"
-retry hdiutil convert "Alias.dmg" -format UDRW -o "Alias_Rw.dmg" || die 26 "hdiutil convert to UDRW failed"
-info " -> Done"
-
-info "Mount it and save the device"
-PATH_AT_VOLUME=/Volumes/Alias
-DEVICE=''
-for attempt in 1 2 3 4 5; do
-    DEVICE=$(hdiutil attach -readwrite -noverify "Alias_Rw.dmg" | grep ${PATH_AT_VOLUME} | awk '{print $1}')
-    [[ -n "${DEVICE}" ]] && break
-    info " -> attach attempt ${attempt} of 5 failed"
-    sleep 5
-done
-[[ -n "${DEVICE}" ]] || die 27 "hdiutil attach failed, no device for ${PATH_AT_VOLUME}"
-info " -> Done (${DEVICE})"
-
-sleep 2
-
-info "Create symbolic link to application folder"
-pushd "$PATH_AT_VOLUME"
-ln -s /Applications
-popd
-info " -> Done"
-
-info "Copy background image in to package"
-mkdir "$PATH_AT_VOLUME"/.background
-cp "${ownLocation}"/../src/osx/app-slide-arrow.png "$PATH_AT_VOLUME"/.background/
-info " -> Done"
-
-info "Resize window, set background, change icon size, place icons in the right position, etc."
-echo '
-    tell application "Finder"
-    tell disk "Alias"   ## check Path inside cd /Volume/
-        open
-            set current view of container window to icon view
-            set toolbar visible of container window to false
-            set statusbar visible of container window to false
-            set the bounds of container window to {400, 100, 1200, 520}
-            set viewOptions to the icon view options of container window
-            set arrangement of viewOptions to not arranged
-            set icon size of viewOptions to 200
-            set text size of viewOptions to 16
-            set background picture of viewOptions to file ".background:app-slide-arrow.png"
-            set position of item "Alias.app" of container window to {180, 200}
-            set position of item "Applications" of container window to {620, 200}
-        close
-        open
-        update without registering applications
-        delay 2
-    end tell
-    end tell
-' | osascript
-info " -> Done"
-
-sync
-
-info "Unmount"
-retry hdiutil detach "${DEVICE}" || die 28 "hdiutil detach failed"
-info " -> Done"
-
-info "Cleanup and convert"
-rm -f "Alias.dmg"
-retry hdiutil convert "Alias_Rw.dmg" -format UDZO -o "Alias.dmg" || die 29 "hdiutil convert to UDZO failed"
-[[ -f Alias.dmg ]] || die 30 "final Alias.dmg is missing"
-rm -f "Alias_Rw.dmg"
-info " -> Done"
-
-info " -> Finished: ${ALIAS_BUILD_DIR}/Alias.dmg"
 
 cd "${callDir}" || die 1 "Unable to cd back to where we came from (${callDir})"

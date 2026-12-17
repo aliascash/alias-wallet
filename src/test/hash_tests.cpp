@@ -1,10 +1,11 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 //
 // SPDX-License-Identifier: MIT
 
-#include "hash.h"
-#include "util.h"
+#include "crypto/hash.h"
+#include "util/util.h"
 
 #include <vector>
 

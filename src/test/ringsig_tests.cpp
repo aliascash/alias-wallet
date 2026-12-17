@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 //
@@ -16,8 +17,8 @@
 
 #include <ctime>
 
-#include "ringsig.h"
-#include "chainparams.h"
+#include "anon/ringsig.h"
+#include "kernel/chainparams.h"
 
 using namespace boost::chrono;
 

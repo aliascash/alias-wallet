@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 // SPDX-FileCopyrightText: © 2009 Bitcoin Developers
@@ -9,7 +10,7 @@
 
 #include "checkpoints.h"
 
-#include "txdb.h"
+#include "wallet/txdb.h"
 #include "main.h"
 #include "uint256.h"
 

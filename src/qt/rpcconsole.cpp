@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 // SPDX-FileCopyrightText: © 2011 Bitcoin Developers
@@ -13,10 +14,10 @@
 #include "scicon.h"
 
 #include "main.h"
-#include "chainparams.h"
-#include "rpcserver.h"
-#include "rpcclient.h"
-#include "util.h"
+#include "kernel/chainparams.h"
+#include "rpc/rpcserver.h"
+#include "rpc/rpcclient.h"
+#include "util/util.h"
 
 #include "json/json_spirit_value.h"
 
@@ -350,7 +351,7 @@ void RPCConsole::clear()
                 "b { color: #006060; } "
                 );
 
-    message(CMD_REPLY, (tr("Welcome to the Alias Core RPC console.") + "<br>" +
+    message(CMD_REPLY, (tr("Welcome to the ALIAS Core RPC console.") + "<br>" +
                         tr("Use up and down arrows to navigate history, and <b>Ctrl-L</b> to clear screen.") + "<br>" +
                         tr("Type <b>help</b> for an overview of available commands.")), true);
 }

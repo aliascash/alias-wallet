@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 // SPDX-FileCopyrightText: © 2011 Bitcoin Developers
@@ -11,8 +12,8 @@
 #include <vector>
 #include <map>
 
-#include "allocators.h" /* for SecureString */
-#include "stealth.h"
+#include "support/allocators.h" /* for SecureString */
+#include "anon/stealth.h"
 
 class OptionsModel;
 class AddressTableModel;

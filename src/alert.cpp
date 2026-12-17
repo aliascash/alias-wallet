@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 // SPDX-FileCopyrightText: © 2010 Satoshi Nakamoto
@@ -12,10 +13,10 @@
 #include <map>
 
 #include "alert.h"
-#include "chainparams.h"
-#include "key.h"
-#include "net.h"
-#include "sync.h"
+#include "kernel/chainparams.h"
+#include "key/key.h"
+#include "net/net.h"
+#include "util/sync.h"
 #include "interface.h"
 
 

@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: © 2025 ALIAS Developer
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 // SPDX-FileCopyrightText: © 2014 ShadowCoin Developers
@@ -69,4 +70,5 @@ int64_t nMaxAnonStakeOutput = nMaxAnonOutput;
 uint32_t nExtKeyLookAhead = 10;
 
 int64_t nTimeLastMblkRecv = 0;
+int64_t nTimeLastBlockAccepted = 0;
 
