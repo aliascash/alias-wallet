@@ -11,7 +11,7 @@ the users identity by running all the network nodes as Tor hidden services.
 
 # Licensing
 
-- SPDX-FileCopyrightText: © 2025 ALIAS Developer
+- SPDX-FileCopyrightText: © 2025 ALIAS Developers
 - SPDX-FileCopyrightText: © 2020 Alias Developers
 - SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 - SPDX-FileCopyrightText: © 2014 ShadowCoin Developers
@@ -23,7 +23,11 @@ the users identity by running all the network nodes as Tor hidden services.
 SPDX-License-Identifier: MIT
 
 # Social
-- Visit our [Telegram](https://t.me/StakingALIAS) group
+- [BitcoinTalk](https://bitcointalk.org/index.php?topic=4434053.0)
+- [Discord](https://discord.com/invite/m4FuKQN2VH)
+- [Facebook](https://www.facebook.com/StakingALIAS)
+- [Telegram](https://t.me/StakingALIAS)
+- [X](https://x.com/StakingALIAS)
 
 ## Key Privacy Technology
 
@@ -31,8 +35,7 @@ Anonymous token creation: Through the use of dual key stealth technology, ALIAS 
 the ability to generate ‘private coins’ by consuming 'public coins'. Private coins can then be
 sent through an implementation of ring signatures based on the Cryptonote protocol
 to eliminate any transaction history. The wallet offers the opportunity to transfer your
-balance between public coins and private coins. We are currently working
-on improving this technology for better functionality and privacy.
+balance between public coins and private coins.
 
 Built in Tor: The ALIAS software offers a full integration of [Tor](https://www.torproject.org/)
 so that the ALIAS client runs exclusively as a Tor hidden service using a .onion
@@ -46,11 +49,10 @@ therefore protected at all times.
 <tr><td>Difficulty Retargeting</td><td>Every Block (Moving average of last 24 hours)</td></tr>
 <tr><td>Initial Coin Supply</td><td>20,000,000 ALIAS</td></tr>
 <tr><td>Funding Coin Supply</td><td>3,000,000 ALIAS</td></tr>
-<tr><td>Max Coin Supply (PoS Phase)</td><td>3 private or 2 public coins reward per block, depending on what you're staking</td></tr>
-<tr><td>Min Stake Maturity</td><td>450 blocks (~12 hours)</td></tr>
-<tr><td>Min ALIAS Confirmations</td><td>10 blocks</td></tr>
+<tr><td>Coin Supply (PoS Phase)</td><td>3 private or 2 public coins reward per block, depending on what you're staking</td></tr>
+<tr><td>Stake Maturity</td><td>450 blocks (~12 hours)</td></tr>
+<tr><td>Confirmations</td><td>6 blocks<br>10 blocks (private transaction)</td></tr>
 <tr><td>Base Fee</td><td>0.0001 ALIAS</td></tr>
-<tr><td>Max Anon Output</td><td>1000</td></tr>
 <tr><td>Ring Size</td><td>fix 10</td></tr>
 </table>
 
