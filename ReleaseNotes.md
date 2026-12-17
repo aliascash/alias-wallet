@@ -1,4 +1,4 @@
-## Alias 5.1.0
+## ALIAS 5.1.0
 
 The daemon behind the new desktop wallet. Includes the fixes shipped in the
 4.4.1.x line:

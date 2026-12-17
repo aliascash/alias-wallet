@@ -37,7 +37,7 @@ jobs:
           tag_name: ${{ steps.determine_release.outputs.alias_release }}
           draft: false
           prerelease: false
-          target_commitish: "develop"
+          target_commitish: ${{ github.sha }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -52,7 +52,7 @@ jobs:
             - To verify checksums see dedicated checksum files for each download
           draft: false
           prerelease: true
-          target_commitish: "develop"
+          target_commitish: ${{ github.sha }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
