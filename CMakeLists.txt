@@ -117,9 +117,9 @@ elseif (CMAKE_SYSTEM_NAME STREQUAL "Windows")
         set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/delivery/${WINDEPLOYQT_TARGET_FOLDER}")
     endif()
 
-    # Check if unzip is installed
+    # Only the GUI deploy step (src/CMakeLists.txt) runs unzip
     find_program(UNZIP unzip)
-    if (${UNZIP} STREQUAL "UNZIP-NOTFOUND")
+    if (ENABLE_GUI AND ${UNZIP} STREQUAL "UNZIP-NOTFOUND")
         message(FATAL_ERROR "You need to install 'unzip'!")
     endif ()
 elseif (CMAKE_SYSTEM_NAME STREQUAL "AIX")
