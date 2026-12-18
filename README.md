@@ -70,10 +70,9 @@ documented in [doc/CI-SECRETS.md](doc/CI-SECRETS.md).
 
 #### UI development
 
-The following files where maintained on the separate Git repository
-[alias-wallet-ui](https://github.com/aliascash/alias-wallet-ui):
-* src/qt/res/assets/*
-* src/qt/res/index.html
-* spectre.qrc
+The ALIAS 5.1 wallet UI is the Electron app in
+[alias-wallet-ui](https://github.com/aliascash/alias-wallet-ui). It runs this daemon
+(`aliaswalletd`) in the background and talks to it over JSON-RPC.
 
-**Do not modify them here!**
+The files under `src/qt/res/` belong to the legacy Qt wallet (4.4.x). They came from the
+`develop` branch of alias-wallet-ui. Do not modify them here.
