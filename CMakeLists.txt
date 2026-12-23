@@ -318,6 +318,10 @@ else()
 endif ()
 
 message(STATUS "")
+# Whether this build bundles its own Tor next to the daemon. ARM Linux
+# (Raspberry Pi) has no Tor expert bundle, so it is turned OFF there and the
+# daemon uses a system tor instead.
+set(ALIAS_STAGE_TOR ON)
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     message(STATUS "=== Tor binary archive =====================================================")
     if (CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
@@ -361,6 +365,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
         file(REMOVE_RECURSE "${TOR_STAGE_DIR}/unpack")
     endif ()
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|armv7|arm")
+        # The Tor Project publishes no desktop Linux ARM expert bundle, so there
+        # is nothing to download or stage here. The daemon falls back to a
+        # system tor on PATH (run_tor() -> execvp("tor", ...)); the Raspberry Pi
+        # package depends on the distro tor package.
+        message(STATUS "=== Tor: ARM Linux uses system tor, nothing bundled =======================")
+        set(ALIAS_STAGE_TOR OFF)
+    else()
     message(STATUS "=== Tor binary archive =====================================================")
     set(TOR_BUNDLE_NAME "tor-expert-bundle-linux-x86_64-${TOR_BUNDLE_VERSION}.tar.gz")
     if (NOT TOR_ARCHIVE)
@@ -393,6 +405,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                 DESTINATION "${TOR_STAGE_DIR}/Tor")
         file(RENAME "${TOR_STAGE_DIR}/Tor/tor" "${TOR_STAGE_DIR}/Tor/tor.real")
         file(REMOVE_RECURSE "${TOR_STAGE_DIR}/unpack")
+    endif ()
     endif ()
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     message(STATUS "=== Tor and VCRuntime binary archives ======================================")
