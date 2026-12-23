@@ -118,12 +118,14 @@ jobs:
           overwrite: true
 
   # ==========================================================================
-  # Build Linux aarch64 (Raspberry Pi, ARMv8) natively on a GitHub ARM runner.
-  # The x86 Docker builder image cannot run here, so this compiles from source
-  # with cmake-build.sh, the same script the macOS job uses. The Tor Project
-  # ships no desktop Linux ARM expert bundle, so nothing is bundled next to the
-  # daemon (ALIAS_STAGE_TOR is OFF on ARM); the daemon falls back to the system
-  # tor, which the Raspberry Pi .deb depends on.
+  # Build Linux aarch64 (Raspberry Pi, ARMv8). The x86 Docker builder image
+  # cannot run here, so the daemon is compiled from source with cmake-build.sh.
+  # It runs inside a native arm64 Ubuntu 20.04 container (ubuntu:20.04 is
+  # multi-arch, pulled without emulation) so the toolchain matches the GCC 9
+  # the x86 Linux build uses -- newer compilers reject the old LevelDB and
+  # other sources. The Tor Project ships no desktop Linux ARM expert bundle, so
+  # nothing is bundled next to the daemon (ALIAS_STAGE_TOR is OFF on ARM); the
+  # daemon falls back to the system tor, which the Raspberry Pi .deb depends on.
   buildLinuxArm64:
     runs-on: ubuntu-24.04-arm
     needs: prepareRelease
@@ -132,45 +134,42 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential cmake git wget ca-certificates \
-            autoconf automake libtool pkg-config python3 perl bison flex zip
-
       - name: Cache build dependencies
         uses: actions/cache@v4
         env:
-          cache-name: cache-build-dependencies-linux-arm64-v1
+          cache-name: cache-build-dependencies-linux-arm64-v2
         with:
           path: |
             ${{ github.workspace }}/cmake-build-cmdline/*
             !${{ github.workspace }}/cmake-build-cmdline/aliaswallet
           key: ${{ runner.os }}-${{ env.cache-name }}
 
-      # cmake-build.sh caches source archives under /root/Archives and the
-      # dependency builds mirror the Docker image, which runs as root. Build as
-      # root to keep that path writable, then hand the outputs back to the
-      # runner user so the cache and staging steps can read them.
-      - name: Build daemon
+      # The container runs as root, so cmake-build.sh's /root/Archives cache and
+      # the dependency builds work as they do in the Docker image. The workspace
+      # is bind-mounted, so cmake-build-cmdline/ lands on the host for caching
+      # and staging.
+      - name: Build daemon (arm64, Ubuntu 20.04 container)
         run: |
-          sudo mkdir -p /root/Archives
-          sudo ./scripts/cmake-build.sh -o -c "$(nproc)"
-          sudo chown -R "$(id -u):$(id -g)" cmake-build-cmdline external 2>/dev/null || true
+          docker run --rm -v "$PWD":/alias-wallet -w /alias-wallet ubuntu:20.04 bash -c '
+            set -e
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install -y --no-install-recommends \
+              build-essential cmake git wget ca-certificates \
+              autoconf automake libtool pkg-config python3 perl bison flex zip file binutils
+            ./scripts/cmake-build.sh -o -c "$(nproc)"
+            strip cmake-build-cmdline/aliaswallet/src/aliaswalletd
+          '
 
       - name: Stage Linux ARM64 daemon archive
         run: |
-          build_dir=${{ github.workspace }}/cmake-build-cmdline/aliaswallet
-          daemon=$(find "$build_dir" -type f -name aliaswalletd -perm -u+x | head -1)
-          if [ -z "$daemon" ]; then
+          daemon=cmake-build-cmdline/aliaswallet/src/aliaswalletd
+          if [ ! -x "$daemon" ]; then
             echo "ERROR: aliaswalletd was not produced by the build."
-            find "$build_dir" -type f -perm -u+x -not -path '*/CMakeFiles/*' | head -40
+            find cmake-build-cmdline -name aliaswalletd -type f 2>/dev/null | head
             exit 1
           fi
-          echo "daemon: $daemon"
           file "$daemon" || true
-          strip "$daemon" || true
           # No Tor is bundled on ARM Linux; the daemon uses the system tor.
           mkdir -p /tmp/linux-arm64-raw/ALIAS
           cp "$daemon" /tmp/linux-arm64-raw/ALIAS/aliaswalletd
