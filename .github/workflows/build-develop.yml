@@ -120,7 +120,76 @@ jobs:
           overwrite: true
 
   # ==========================================================================
-  # Build aarch64 version (Raspberry PI ARMv8)
+  # Build Linux aarch64 (Raspberry Pi, ARMv8). The x86 Docker builder image
+  # cannot run here, so the daemon is compiled from source with cmake-build.sh.
+  # It runs inside a native arm64 Ubuntu 20.04 container (ubuntu:20.04 is
+  # multi-arch, pulled without emulation) so the toolchain matches the GCC 9
+  # the x86 Linux build uses -- newer compilers reject the old LevelDB and
+  # other sources. The Tor Project ships no desktop Linux ARM expert bundle, so
+  # nothing is bundled next to the daemon (ALIAS_STAGE_TOR is OFF on ARM); the
+  # daemon falls back to the system tor, which the Raspberry Pi .deb depends on.
+  buildLinuxArm64:
+    runs-on: ubuntu-24.04-arm
+    needs: prepareRelease
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Cache build dependencies
+        uses: actions/cache@v4
+        env:
+          cache-name: cache-build-dependencies-linux-arm64-v2
+        with:
+          path: |
+            ${{ github.workspace }}/cmake-build-cmdline/*
+            !${{ github.workspace }}/cmake-build-cmdline/aliaswallet
+          key: ${{ runner.os }}-${{ env.cache-name }}
+
+      # The container runs as root, so cmake-build.sh's /root/Archives cache and
+      # the dependency builds work as they do in the Docker image. The workspace
+      # is bind-mounted, so cmake-build-cmdline/ lands on the host for caching
+      # and staging.
+      - name: Build daemon (arm64, Ubuntu 20.04 container)
+        run: |
+          docker run --rm -v "$PWD":/alias-wallet -w /alias-wallet ubuntu:20.04 bash -c '
+            set -e
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install -y --no-install-recommends \
+              build-essential cmake git wget ca-certificates \
+              autoconf automake libtool pkg-config python3 perl bison flex zip file binutils
+            ./scripts/cmake-build.sh -o -c "$(nproc)"
+            strip cmake-build-cmdline/aliaswallet/src/aliaswalletd
+          '
+
+      - name: Stage Linux ARM64 daemon archive
+        run: |
+          daemon=cmake-build-cmdline/aliaswallet/src/aliaswalletd
+          if [ ! -x "$daemon" ]; then
+            echo "ERROR: aliaswalletd was not produced by the build."
+            find cmake-build-cmdline -name aliaswalletd -type f 2>/dev/null | head
+            exit 1
+          fi
+          file "$daemon" || true
+          # No Tor is bundled on ARM Linux; the daemon uses the system tor.
+          mkdir -p /tmp/linux-arm64-raw/ALIAS
+          cp "$daemon" /tmp/linux-arm64-raw/ALIAS/aliaswalletd
+          cd /tmp/linux-arm64-raw
+          zip -ry ALIAS.zip ALIAS/
+          test -f ALIAS.zip || { echo "ERROR: ALIAS.zip was not created."; exit 1; }
+
+      - name: Upload Linux ARM64 raw binary archive
+        uses: svenstaro/upload-release-action@v2
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          file: /tmp/linux-arm64-raw/ALIAS.zip
+          asset_name: ALIAS-${{ needs.prepareRelease.outputs.alias_release }}-${{ needs.prepareRelease.outputs.github_sha_short }}-Linux-arm64.zip
+          tag: ${{ needs.prepareRelease.outputs.alias_release }}
+          overwrite: true
+
+  # ==========================================================================
+  # Build macOS (Intel + Apple Silicon)
   buildMacOS:
     runs-on: ${{ matrix.runner }}
     needs: prepareRelease

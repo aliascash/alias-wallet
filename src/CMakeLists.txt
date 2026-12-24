@@ -242,8 +242,9 @@ endif()
 # (CreateProcessA("Tor/tor.exe") on Windows, ./tor.real on macOS). The GUI builds
 # stage that folder into the app bundle or the delivery directory; a daemon-only
 # build has neither, so stage it next to the daemon itself. Linux is included:
-# run_tor() prefers this bundled copy over a system tor from PATH.
-if (NOT ENABLE_GUI AND (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR CMAKE_SYSTEM_NAME STREQUAL "Windows"
+# run_tor() prefers this bundled copy over a system tor from PATH. ARM Linux has
+# no Tor bundle (ALIAS_STAGE_TOR is OFF there) and uses the system tor instead.
+if (NOT ENABLE_GUI AND ALIAS_STAGE_TOR AND (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR CMAKE_SYSTEM_NAME STREQUAL "Windows"
         OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
     add_custom_command(TARGET Aliaswalletd POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory
