@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: © 2026 ALIAS Developer
+// SPDX-FileCopyrightText: © 2026 ALIAS Developers
 // SPDX-FileCopyrightText: © 2020 Alias Developers
 // SPDX-FileCopyrightText: © 2016 SpectreCoin Developers
 // SPDX-FileCopyrightText: © 2011 Bitcoin Developers
